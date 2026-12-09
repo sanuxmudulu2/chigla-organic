@@ -67,6 +67,17 @@ export async function uploadVideo(i: PostInput, video: Blob, filename: string) {
   return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
 }
 
+// Same as uploadVideo, but Upload-Post fetches the video itself from a URL instead of us
+// uploading the bytes - used by the Create page, since the render step already put the finished
+// video somewhere public (Vercel Blob). Not yet confirmed against Upload-Post end to end.
+export async function uploadVideoByUrl(i: PostInput & { videoUrl: string }) {
+  const form = new FormData();
+  for (const [k, v] of buildFields(i)) form.append(k, v);
+  form.append("video_url", i.videoUrl);
+  const res = await fetch(`${BASE}/upload`, { method: "POST", headers: authHeaders(), body: form });
+  return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
+}
+
 export async function uploadStatus(requestId: string) {
   const url = `${BASE}/uploadposts/status?request_id=${encodeURIComponent(requestId)}`;
   const res = await fetch(url, { headers: authHeaders() });

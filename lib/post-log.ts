@@ -1,8 +1,22 @@
-// What happened to each scheduled post. Written by the poster (not built yet) into the
+// What happened to each scheduled post. Written by the Create page's Send step into the
 // post_log table (see supabase/post log.sql).
-import { select } from "./db.ts";
+import { select, upsert } from "./db.ts";
 
 export type PostStatus = "pending" | "success" | "failed";
+
+export type PostLogRow = {
+  post_date: string;
+  post_number: number;
+  platform: string;
+  profile: string;
+  scheduled_for: string;
+  status: PostStatus;
+  upload_request_id?: string;
+  error?: string;
+};
+
+export const logPostResult = (row: PostLogRow) =>
+  upsert("post_log", row, "post_date,post_number,platform");
 
 // One post = four rows (one per platform). Red if any platform failed, green if all four
 // succeeded, yellow otherwise.

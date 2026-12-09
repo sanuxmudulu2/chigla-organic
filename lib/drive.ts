@@ -127,6 +127,52 @@ export async function listClips(rootId?: string): Promise<DriveClip[]> {
   );
 }
 
+// ---- Offers (the combined-video pipeline) ----
+// Layout: one folder named "Offers", one sub-folder per offer (e.g. "Target"), each containing
+// one sub-folder per scene below, each holding video clips.
+export const SCENES = ["Entry", "Shopping", "Checkout"] as const;
+export type Scene = (typeof SCENES)[number];
+
+async function findNamedFolder(envVar: string, name: string): Promise<{ id: string; name: string }> {
+  const fromEnv = process.env[envVar];
+  if (fromEnv) return { id: fromEnv, name: "(from env)" };
+  const found = await list(`mimeType='${FOLDER_MIME}' and name='${name}' and trashed=false`);
+  if (found.length === 0) throw new Error(`No folder named "${name}" is shared with the service account`);
+  if (found.length > 1) throw new Error(`More than one shared folder named "${name}"; set ${envVar}`);
+  return found[0];
+}
+
+export const findOffersRoot = () => findNamedFolder("GOOGLE_OFFERS_FOLDER_ID", "Offers");
+
+// The offer names available (the Offers folder's immediate sub-folders), e.g. ["Costco", "Target"].
+export async function listOfferNames(): Promise<string[]> {
+  const root = await findOffersRoot();
+  const folders = await list(`'${root.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
+  return folders.map((f) => f.name).sort((a, b) => natural(a, b));
+}
+
+export type SceneClips = Partial<Record<Scene, DriveVideo[]>>;
+
+// The clips available for one offer, one sorted list per scene. A scene missing its folder is
+// left out of the result; the caller reports that as "no videos in <scene>".
+export async function listSceneClips(offerName: string): Promise<SceneClips> {
+  const root = await findOffersRoot();
+  const offers = await list(`'${root.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
+  const offer = offers.find((f) => f.name.trim().toLowerCase() === offerName.trim().toLowerCase());
+  if (!offer) throw new Error(`No "${offerName}" folder inside Offers`);
+  const sceneFolders = await list(`'${offer.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
+  const out: SceneClips = {};
+  await Promise.all(
+    SCENES.map(async (scene) => {
+      const folder = sceneFolders.find((f) => f.name.trim().toLowerCase() === scene.toLowerCase());
+      if (!folder) return;
+      const files = await list(`'${folder.id}' in parents and trashed=false`);
+      out[scene] = files.filter((f) => f.mimeType.startsWith("video/")).sort((a, b) => natural(a.name, b.name));
+    }),
+  );
+  return out;
+}
+
 // Download a file's bytes (used for the test post; later we re-host to a public URL instead).
 export async function downloadFile(id: string): Promise<Blob> {
   const token = await accessToken();

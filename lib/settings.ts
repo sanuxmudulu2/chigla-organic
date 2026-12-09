@@ -10,6 +10,7 @@ export type Settings = {
   tiktokPrivacy: string; // SELF_ONLY | PUBLIC_TO_EVERYONE | MUTUAL_FOLLOW_FRIENDS | FOLLOWER_OF_CREATOR
   youtubePrivacy: string; // private | unlisted | public
   tagsPerPlatform: Record<Platform, number>; // how many random hashtags go on each platform's post
+  activeOffer: string; // which Offers/<name> Drive folder the Create page renders from
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -19,6 +20,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tiktokPrivacy: "SELF_ONLY",
   youtubePrivacy: "private",
   tagsPerPlatform: { tiktok: 3, instagram: 3, youtube: 3, facebook: 3 },
+  activeOffer: "",
 };
 
 // Falls back to the defaults if the database is missing or unreachable, and says why.
@@ -34,6 +36,7 @@ export async function getSettings(): Promise<{ settings: Settings; error?: strin
     if (typeof v.youtube_privacy === "string") s.youtubePrivacy = v.youtube_privacy;
     if (v.tags_per_platform && typeof v.tags_per_platform === "object")
       s.tagsPerPlatform = { ...DEFAULT_SETTINGS.tagsPerPlatform, ...(v.tags_per_platform as Record<Platform, number>) };
+    if (typeof v.active_offer === "string") s.activeOffer = v.active_offer;
     return { settings: s };
   } catch (e) {
     return { settings: DEFAULT_SETTINGS, error: (e as Error).message };
@@ -50,6 +53,7 @@ export async function saveSettings(s: Settings): Promise<void> {
       { key: "tiktok_privacy", value: s.tiktokPrivacy, updated_at: new Date().toISOString() },
       { key: "youtube_privacy", value: s.youtubePrivacy, updated_at: new Date().toISOString() },
       { key: "tags_per_platform", value: s.tagsPerPlatform, updated_at: new Date().toISOString() },
+      { key: "active_offer", value: s.activeOffer, updated_at: new Date().toISOString() },
     ],
     "key",
   );

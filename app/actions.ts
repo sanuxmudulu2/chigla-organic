@@ -5,11 +5,14 @@ import { saveSettings, type Settings } from "@/lib/settings";
 import {
   addCaption,
   addHashtag,
+  addHooksBulk,
   deleteCaption,
   deleteHashtag,
+  deleteHook,
   setCaptionActive,
   setFacebookPageId,
   setHashtagActive,
+  setHookActive,
 } from "@/lib/content";
 import { PLATFORMS } from "@/lib/uploadpost";
 
@@ -42,6 +45,7 @@ export async function saveSettingsAction(s: Settings): Promise<Result> {
     const n = s.tagsPerPlatform[p];
     if (!Number.isInteger(n) || n < 0 || n > 10) return { ok: false, error: "Hashtags per platform must be 0 to 10." };
   }
+  if (typeof s.activeOffer !== "string") return { ok: false, error: "Pick an active offer." };
   return run(() => saveSettings(s));
 }
 
@@ -80,6 +84,27 @@ export async function setHashtagActiveAction(id: number, active: boolean): Promi
 export async function deleteHashtagAction(id: number): Promise<Result> {
   if (!isId(id)) return { ok: false, error: "Unknown hashtag." };
   return run(() => deleteHashtag(id));
+}
+
+// ---- Hooks ----
+export async function addHooksBulkAction(text: string): Promise<Result> {
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return { ok: false, error: "Paste at least one line of hook text." };
+  if (lines.some((l) => l.length > 200)) return { ok: false, error: "Each hook must be at most 200 characters." };
+  return run(() => addHooksBulk(lines));
+}
+
+export async function setHookActiveAction(id: number, active: boolean): Promise<Result> {
+  if (!isId(id)) return { ok: false, error: "Unknown hook." };
+  return run(() => setHookActive(id, active));
+}
+
+export async function deleteHookAction(id: number): Promise<Result> {
+  if (!isId(id)) return { ok: false, error: "Unknown hook." };
+  return run(() => deleteHook(id));
 }
 
 // ---- Profile details ----

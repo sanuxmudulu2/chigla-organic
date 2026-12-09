@@ -21,5 +21,6 @@ insert into public.settings (key, value) values
   ('posting_enabled', 'true'),                                      -- false pauses all posting
   ('tiktok_privacy', '"SELF_ONLY"'),                                -- SELF_ONLY = only you can see it
   ('youtube_privacy', '"private"'),                                 -- private | unlisted | public
-  ('tags_per_platform', '{"tiktok":3,"instagram":3,"youtube":3,"facebook":3}')
+  ('tags_per_platform', '{"tiktok":3,"instagram":3,"youtube":3,"facebook":3}'),
+  ('active_offer', '""')                                            -- which Offers/<name> folder to render from
 on conflict (key) do nothing;

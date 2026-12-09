@@ -34,6 +34,13 @@ export const ICONS = {
       <path d="M22 2 15 22l-4-9-9-4z" />
     </svg>
   ),
+  clapper: (
+    <svg {...base}>
+      <path d="M3 9.5 20 6l.8 3.9L3.8 13.4Z" />
+      <path d="M3.8 13.4 20.8 9.9 21 19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="m7 9.8 2-3.5M12 8.8l2-3.5M17 7.8l2-3.5" />
+    </svg>
+  ),
 };
 
 export function Sparkle({ className = "h-5 w-5" }: { className?: string }) {

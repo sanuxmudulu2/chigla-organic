@@ -50,7 +50,7 @@ async function call<T>(method: string, path: string, body?: unknown, prefer?: st
 // Filters are PostgREST strings, e.g. "id=eq.5" or "post_date=eq.2026-10-07".
 export const select = <T>(table: string, query: string) => call<T[]>("GET", `${table}?${query}`);
 
-export const insert = <T>(table: string, row: Row) => call<T[]>("POST", table, row, "return=representation");
+export const insert = <T>(table: string, row: Row | Row[]) => call<T[]>("POST", table, row, "return=representation");
 
 export const upsert = <T>(table: string, rows: Row | Row[], onConflict: string) =>
   call<T[]>("POST", `${table}?on_conflict=${onConflict}`, rows, "resolution=merge-duplicates,return=representation");
