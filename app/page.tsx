@@ -1,7 +1,8 @@
-import { loadClips } from "@/lib/clips";
 import { DEFAULT_SCHEDULE as S, todayIn } from "@/lib/config";
+import { dbReady } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { getPostStatuses } from "@/lib/post-log";
+import { listRenderedVideos } from "@/lib/render-store";
 import { buildPlan } from "@/lib/schedule";
 import { Card, PageHeader, Pill } from "./ui";
 import { Countdown } from "./live";
@@ -12,15 +13,23 @@ const DAY = new Intl.DateTimeFormat("en-US", { timeZone: S.timeZone, weekday: "l
 
 export default async function TodayPage() {
   const today = todayIn(S.timeZone);
-  const [{ clips, error: driveError }, { settings, error: dbError }, { statuses, error: logError }] = await Promise.all([
-    loadClips(),
+  const [{ settings, error: dbError }, { statuses, error: logError }] = await Promise.all([
     getSettings(),
     getPostStatuses(today),
   ]);
 
-  const videos = clips.reduce((n, c) => n + c.videos.length, 0);
-  const expected = S.clips * S.hooks;
-  const allReady = videos === expected && !driveError;
+  let videos: Awaited<ReturnType<typeof listRenderedVideos>> = [];
+  let videosError: string | undefined;
+  if (dbReady()) {
+    try {
+      videos = await listRenderedVideos(today);
+    } catch (e) {
+      videosError = (e as Error).message;
+    }
+  }
+
+  const expected = S.accounts * settings.sessionTimes.length;
+  const allReady = videos.length === expected && !videosError;
 
   const plan = buildPlan({ ...S, sessionTimes: settings.sessionTimes, staggerMinutes: settings.staggerMinutes }, today, 1);
   // The page is dynamic (see layout's connection()), so reading the clock per request is intended.
@@ -29,7 +38,7 @@ export default async function TodayPage() {
   const nextIndex = plan.findIndex((p) => Date.parse(p.publishAt) > now);
   const next = nextIndex === -1 ? null : plan[nextIndex];
 
-  const notices = [driveError && `Google Drive: ${driveError}`, dbError && `Database: ${dbError}`, logError && `Post log: ${logError}`].filter(Boolean);
+  const notices = [videosError && `Videos: ${videosError}`, dbError && `Database: ${dbError}`, logError && `Post log: ${logError}`].filter(Boolean);
 
   return (
     <>
@@ -46,21 +55,21 @@ export default async function TodayPage() {
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Videos ready">
           <div className="text-4xl font-semibold text-stone-900">
-            {videos} <span className="text-2xl text-stone-400">/ {expected}</span>
+            {videos.length} <span className="text-2xl text-stone-400">/ {expected}</span>
           </div>
           <div className="progress-track mt-4 h-3 w-full overflow-hidden rounded-full">
             <div
               className="grow h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-pink-500"
-              style={{ width: `${Math.min(100, Math.round((videos / expected) * 100))}%` }}
+              style={{ width: `${Math.min(100, Math.round((videos.length / expected) * 100))}%` }}
             />
           </div>
           <div className="mt-4">
-            {driveError ? (
-              <Pill ok={false}>Can&apos;t reach Google Drive</Pill>
+            {videosError ? (
+              <Pill ok={false}>Can&apos;t reach the database</Pill>
             ) : allReady ? (
               <Pill ok>All videos ready</Pill>
             ) : (
-              <Pill ok={false}>{expected - videos} still missing</Pill>
+              <Pill ok={false}>{expected - videos.length} still missing</Pill>
             )}
           </div>
         </Card>

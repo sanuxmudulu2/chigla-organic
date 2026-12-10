@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-type Video = { id: string; name: string; label: string };
+type Video = { id: string; url: string; label: string };
 const PLATFORMS = ["tiktok", "instagram", "youtube", "facebook"] as const;
 
 const field = "w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-base outline-none focus:border-indigo-500";
@@ -32,8 +32,7 @@ export function TestPostForm({ videos, configured }: { videos: Video[]; configur
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          fileId,
-          fileName: video?.name,
+          videoUrl: video?.url,
           platforms,
           title,
           facebookPageId: pageId || undefined,
@@ -65,7 +64,7 @@ export function TestPostForm({ videos, configured }: { videos: Video[]; configur
   }
 
   if (videos.length === 0)
-    return <p className="text-base text-stone-600">No videos found in Drive yet. Add at least one video to test.</p>;
+    return <p className="text-base text-stone-600">No videos rendered for today yet. Make some on the Create page first.</p>;
 
   return (
     <div className="space-y-6">

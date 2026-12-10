@@ -18,10 +18,12 @@ const CONCURRENCY = 3; // modest parallelism so a 25-video batch finishes within
 
 export type RenderResult = { created: number; alreadyDone: number; errors: string[] };
 
-// Renders every not-yet-rendered post for `date`, for all (session, account) slots implied by
+// Renders not-yet-rendered posts for `date`, for all (session, account) slots implied by
 // `sessionTimes` and the fixed account count. Safe to call again: posts already in
-// rendered_videos are skipped, so a partial or failed batch can just be retried.
-export async function renderToday(offer: string, date: string, sessionTimes: string[]): Promise<RenderResult> {
+// rendered_videos are skipped, so a partial or failed batch can just be retried. `count`, if
+// given, caps how many new videos this call makes (e.g. 1 for a quick test) instead of filling
+// every still-missing slot; later calls (with a higher or no count) fill in the rest.
+export async function renderToday(offer: string, date: string, sessionTimes: string[], count?: number): Promise<RenderResult> {
   if (!offer) throw new Error("No active offer is set. Pick one in Settings first.");
   const accounts = DEFAULT_SCHEDULE.accounts;
   const sessions = sessionTimes.length;
@@ -38,7 +40,9 @@ export async function renderToday(offer: string, date: string, sessionTimes: str
   if (activeHooks.length === 0) throw new Error('No hooks yet - paste some in on the Text page');
 
   const already = new Set(existing.map((r) => r.post_number));
-  const slots = Array.from({ length: totalSlots }, (_, i) => i + 1).filter((n) => !already.has(n));
+  const missing = Array.from({ length: totalSlots }, (_, i) => i + 1).filter((n) => !already.has(n));
+  const limit = count === undefined ? missing.length : Math.max(1, Math.min(count, missing.length));
+  const slots = missing.slice(0, limit);
   if (slots.length === 0) return { created: 0, alreadyDone: existing.length, errors: [] };
 
   const lastUsed = await getSceneState(offer);

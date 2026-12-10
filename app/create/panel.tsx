@@ -34,6 +34,7 @@ export function CreatePanel({
   const [renderBusy, setRenderBusy] = useState(false);
   const [renderMsg, setRenderMsg] = useState<string | null>(null);
   const [renderErrors, setRenderErrors] = useState<string[]>([]);
+  const [count, setCount] = useState(totalSlots);
 
   const byPost = useMemo(() => new Map(videos.map((v) => [v.post_number, v])), [videos]);
   const [selected, setSelected] = useState<Set<number>>(() => new Set(videos.map((v) => v.post_number)));
@@ -47,7 +48,11 @@ export function CreatePanel({
     setRenderMsg(null);
     setRenderErrors([]);
     try {
-      const res = await fetch("/api/render", { method: "POST" });
+      const res = await fetch("/api/render", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ count }),
+      });
       const j: RenderResponse = await res.json();
       if ("error" in j) setRenderMsg(j.error);
       else {
@@ -112,8 +117,20 @@ export function CreatePanel({
           one video per post, with the day&apos;s hook burned in. Safe to press again - it only makes what&apos;s
           still missing.
         </p>
+        <label className="mb-4 flex items-center gap-2 text-sm font-medium text-stone-700">
+          Videos to create
+          <input
+            type="number"
+            min={1}
+            max={totalSlots}
+            value={count}
+            onChange={(e) => setCount(Math.max(1, Math.min(totalSlots, Number(e.target.value) || 1)))}
+            className="w-20 rounded-lg border border-stone-300 px-2 py-1 text-sm"
+          />
+          <span className="text-stone-400">of {totalSlots}</span>
+        </label>
         <button onClick={createVideos} disabled={renderBusy || !activeOffer} className={primary}>
-          {renderBusy ? "Rendering... this can take a minute" : "Create videos"}
+          {renderBusy ? "Rendering... this can take a minute" : `Create ${count === totalSlots ? "" : count + " "}video${count === 1 ? "" : "s"}`}
         </button>
         {renderMsg && <p className="mt-3 text-base text-stone-700">{renderMsg}</p>}
         {renderErrors.length > 0 && (
