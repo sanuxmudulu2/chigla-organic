@@ -36,8 +36,9 @@ function wrapLines(ctx: SKRSContext2D, text: string, maxWidth: number): string[]
   return lines;
 }
 
-// Renders `text` as white, bold, word-wrapped lines on a soft black box near the top of a
-// transparent 1080x1920 PNG, returned as bytes ready to write to disk.
+// Renders `text` as white, bold, word-wrapped lines with a black outline (no background box),
+// vertically and horizontally centered, on a transparent 1080x1920 PNG, returned as bytes ready
+// to write to disk.
 export function renderHookImage(text: string): Buffer {
   ensureFont();
   const canvas = createCanvas(WIDTH, HEIGHT);
@@ -50,44 +51,18 @@ export function renderHookImage(text: string): Buffer {
   ctx.textBaseline = "alphabetic";
   const lines = wrapLines(ctx, text.trim() || " ", maxTextWidth).slice(0, 4);
 
-  const paddingX = 40;
-  const paddingY = 28;
-  const top = 140;
-  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 1);
-  const boxWidth = Math.min(WIDTH - 80, widest + paddingX * 2);
-  const boxHeight = lines.length * lineHeight + paddingY * 2;
-  const boxX = (WIDTH - boxWidth) / 2;
-
-  ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-  roundRect(ctx, boxX, top, boxWidth, boxHeight, 24);
-  ctx.fill();
+  const blockHeight = lines.length * lineHeight;
+  const top = (HEIGHT - blockHeight) / 2;
 
   ctx.fillStyle = "#ffffff";
   ctx.strokeStyle = "rgba(0, 0, 0, 0.9)";
   ctx.lineWidth = 6;
   ctx.textAlign = "center";
   lines.forEach((line, i) => {
-    const y = top + paddingY + fontSize * 0.82 + i * lineHeight;
+    const y = top + fontSize * 0.82 + i * lineHeight;
     ctx.strokeText(line, WIDTH / 2, y);
     ctx.fillText(line, WIDTH / 2, y);
   });
 
   return canvas.encodeSync("png");
-}
-
-function roundRect(
-  ctx: SKRSContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
 }
