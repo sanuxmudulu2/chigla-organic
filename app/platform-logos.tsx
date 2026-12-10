@@ -26,9 +26,13 @@ export function PlatformLogo({ platform, className = "h-4 w-4" }: { platform: Pl
         <path d="M13.3 19v-5.6h1.9l.3-2.2h-2.2V9.8c0-.6.2-1.1 1.1-1.1h1.2V6.7c-.2 0-.9-.1-1.7-.1-1.7 0-2.9 1-2.9 2.9v1.7H9.2v2.2h1.9V19z" fill="#fff" />
       </svg>
     );
+  // A musical note (TikTok's own mark), drawn as plain shapes rather than one intricate path -
+  // the earlier single-path version silently rendered blank.
   return (
     <svg viewBox="0 0 24 24" className={`${className} text-black dark:text-white`} aria-hidden="true" fill="currentColor">
-      <path d="M16.6 5.8A4.3 4.3 0 0 1 15.5 3h-3.1v12.4a2.6 2.6 0 1 1-1.8-2.5V9.8a5.7 5.7 0 1 0 4.9 5.6V8.9a7.3 7.3 0 0 0 4.3 1.4V7.2a4.3 4.3 0 0 1-3.2-1.4z" />
+      <circle cx="9.5" cy="17" r="4" />
+      <rect x="11.5" y="3" width="2.6" height="14" />
+      <path d="M14.1 3c.3 2.3 2.1 4 4.4 4.3v2.7c-1.7-.1-3.3-.7-4.4-1.7z" />
     </svg>
   );
 }

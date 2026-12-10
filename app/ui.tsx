@@ -9,18 +9,25 @@ export function PageHeader({ title, sub }: { title: string; sub?: string }) {
 
 export function Card({
   title,
+  action,
   children,
   className = "",
   compact = false,
 }: {
   title?: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   compact?: boolean;
 }) {
   return (
     <section className={`lift rounded-2xl border border-stone-200 bg-white shadow-sm ${compact ? "p-4" : "p-6"} ${className}`}>
-      {title && <h2 className={`${compact ? "mb-3" : "mb-4"} text-sm font-semibold uppercase tracking-wide text-stone-500`}>{title}</h2>}
+      {(title || action) && (
+        <div className={`flex items-center justify-between gap-3 ${compact ? "mb-3" : "mb-4"}`}>
+          {title && <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">{title}</h2>}
+          {action}
+        </div>
+      )}
       {children}
     </section>
   );

@@ -5,15 +5,18 @@ import { useRouter } from "next/navigation";
 import type { PostStatus } from "@/lib/post-log";
 import type { RenderedVideo } from "@/lib/render-store";
 import { PLATFORMS, type Platform } from "@/lib/uploadpost";
+import { setActiveOfferAction } from "../actions";
 import { Card, Pill } from "../ui";
 import { PLATFORM_STYLE, PlatformLogo } from "../platform-logos";
 
 const PLATFORM_LABEL: Record<Platform, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
 const primary = "rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50";
 const secondary = "rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50";
+const field = "rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-base outline-none focus:border-indigo-500";
 
 type RenderResponse = { created: number; alreadyDone: number; errors: string[] } | { error: string };
 type SendResponse = { results: { postNumber: number; profile: string; platform: Platform; ok: boolean; error?: string }[] } | { error: string };
+type DeleteResponse = { ok: true; deleted: number } | { error: string };
 
 // The server can fail before our route even runs (e.g. Vercel's 5-minute function limit), in
 // which case the response body is Vercel's own HTML/text error page, not our JSON. Parsing that
@@ -27,8 +30,9 @@ async function readJson<T>(res: Response): Promise<T | { error: string }> {
   }
 }
 
-export function CreatePanel({
+export function PostPanel({
   activeOffer,
+  offers,
   totalSlots,
   accounts,
   videos,
@@ -36,6 +40,7 @@ export function CreatePanel({
   profiles,
 }: {
   activeOffer: string;
+  offers: string[];
   totalSlots: number;
   accounts: number;
   videos: RenderedVideo[];
@@ -43,6 +48,24 @@ export function CreatePanel({
   profiles: string[];
 }) {
   const router = useRouter();
+
+  const [offer, setOffer] = useState(activeOffer);
+  const [offerBusy, setOfferBusy] = useState(false);
+  const [offerMsg, setOfferMsg] = useState<string | null>(null);
+
+  async function changeOffer(value: string) {
+    setOffer(value);
+    setOfferBusy(true);
+    setOfferMsg(null);
+    try {
+      const r = await setActiveOfferAction(value);
+      if (!r.ok) setOfferMsg(r.error);
+      else router.refresh();
+    } finally {
+      setOfferBusy(false);
+    }
+  }
+
   const [renderBusy, setRenderBusy] = useState(false);
   const [renderMsg, setRenderMsg] = useState<string | null>(null);
   const [renderErrors, setRenderErrors] = useState<string[]>([]);
@@ -96,30 +119,6 @@ export function CreatePanel({
     setSelectedProfiles((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]));
   }
 
-  const [deletingPost, setDeletingPost] = useState<number | null>(null);
-
-  async function deleteVideo(n: number) {
-    if (!window.confirm(`Delete post ${n}'s video? It's removed from storage too, and the slot can be made again.`)) return;
-    setDeletingPost(n);
-    try {
-      const res = await fetch(`/api/render?post=${n}`, { method: "DELETE" });
-      const j = await readJson<{ ok: true } | { error: string }>(res);
-      if ("error" in j) window.alert(j.error);
-      else {
-        setSelected((cur) => {
-          const next = new Set(cur);
-          next.delete(n);
-          return next;
-        });
-        router.refresh();
-      }
-    } catch (e) {
-      window.alert((e as Error).message);
-    } finally {
-      setDeletingPost(null);
-    }
-  }
-
   async function send() {
     setSendBusy(true);
     setSendMsg(null);
@@ -143,13 +142,77 @@ export function CreatePanel({
     }
   }
 
+  // Bulk delete: select any number of rendered videos, confirm once, remove them (and their
+  // files in Vercel Blob) in one request.
+  const selectedReady = useMemo(() => [...selected].filter((n) => byPost.has(n)), [selected, byPost]);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteMsg, setDeleteMsg] = useState<string | null>(null);
+
+  async function confirmDelete() {
+    setDeleteBusy(true);
+    setDeleteMsg(null);
+    try {
+      const res = await fetch("/api/render", {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ posts: selectedReady }),
+      });
+      const j = await readJson<DeleteResponse>(res);
+      if ("error" in j) setDeleteMsg(j.error);
+      else {
+        setSelected((cur) => {
+          const next = new Set(cur);
+          for (const n of selectedReady) next.delete(n);
+          return next;
+        });
+        setConfirmOpen(false);
+        router.refresh();
+      }
+    } catch (e) {
+      setDeleteMsg((e as Error).message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   const slots = Array.from({ length: totalSlots }, (_, i) => i + 1);
 
   return (
     <>
+      <Card title="Active offer">
+        <p className="mb-3 text-sm text-stone-500">Which Offers/&lt;name&gt; folder in Drive this page renders from.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {offers.length > 0 ? (
+            <select
+              value={offer}
+              disabled={offerBusy}
+              onChange={(e) => changeOffer(e.target.value)}
+              className={`${field} w-full max-w-xs`}
+            >
+              <option value="">Pick an offer...</option>
+              {offers.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              value={offer}
+              disabled={offerBusy}
+              onChange={(e) => changeOffer(e.target.value)}
+              placeholder="e.g. Target"
+              className={`${field} w-full max-w-xs`}
+            />
+          )}
+          {offerMsg && <span className="text-sm text-red-600">{offerMsg}</span>}
+        </div>
+      </Card>
+
       <Card title="Render today's videos">
         <p className="mb-4 text-base text-stone-600">
-          Combines the Entry / Shopping / Checkout clips for <strong>{activeOffer || "(no offer set)"}</strong> into
+          Combines the Entry / Shopping / Checkout clips for <strong>{offer || "(no offer set)"}</strong> into
           one video per post, with the day&apos;s hook burned in. Safe to press again - it only makes what&apos;s
           still missing.
         </p>
@@ -165,7 +228,7 @@ export function CreatePanel({
           />
           <span className="text-stone-400">of {totalSlots}</span>
         </label>
-        <button onClick={createVideos} disabled={renderBusy || !activeOffer} className={primary}>
+        <button onClick={createVideos} disabled={renderBusy || !offer} className={primary}>
           {renderBusy ? "Rendering... this can take a minute" : `Create ${count === totalSlots ? "" : count + " "}video${count === 1 ? "" : "s"}`}
         </button>
         {renderMsg && <p className="mt-3 text-base text-stone-700">{renderMsg}</p>}
@@ -239,7 +302,18 @@ export function CreatePanel({
         </div>
       </Card>
 
-      <Card title={`Posts (${selected.size} / ${totalSlots} selected)`}>
+      <Card
+        title={`Posts (${selected.size} / ${totalSlots} selected)`}
+        action={
+          <button
+            onClick={() => setConfirmOpen(true)}
+            disabled={selectedReady.length === 0}
+            className="rounded-full border border-red-300 px-4 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:hover:bg-transparent dark:border-red-900 dark:hover:bg-red-950/30"
+          >
+            Delete {selectedReady.length}
+          </button>
+        }
+      >
         <div className="mb-3 flex gap-2">
           <button onClick={() => setSelected(new Set(videos.map((v) => v.post_number)))} className={secondary}>
             Select all ready
@@ -276,13 +350,6 @@ export function CreatePanel({
                   <>
                     <video controls src={v.blob_url} className="w-full rounded-lg bg-black" style={{ aspectRatio: "9/16" }} />
                     <p className="mt-2 line-clamp-2 text-sm text-stone-600">{v.hook_text}</p>
-                    <button
-                      onClick={() => deleteVideo(n)}
-                      disabled={deletingPost === n}
-                      className="mt-2 text-sm font-medium text-red-600 hover:underline disabled:opacity-50"
-                    >
-                      {deletingPost === n ? "Deleting..." : "Delete video"}
-                    </button>
                   </>
                 ) : (
                   <p className="flex aspect-[9/16] items-center justify-center rounded-lg bg-stone-100 text-sm text-stone-400">
@@ -294,6 +361,32 @@ export function CreatePanel({
           })}
         </div>
       </Card>
+
+      {confirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-stone-900">
+            <h3 className="text-lg font-semibold text-stone-900 dark:text-white">
+              Delete {selectedReady.length} video{selectedReady.length === 1 ? "" : "s"}?
+            </h3>
+            <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
+              This removes them from storage too. Those slots can be made again afterwards.
+            </p>
+            {deleteMsg && <p className="mt-2 text-sm text-red-600">{deleteMsg}</p>}
+            <div className="mt-5 flex justify-end gap-3">
+              <button onClick={() => setConfirmOpen(false)} disabled={deleteBusy} className={secondary}>
+                Cancel
+              </button>
+              <button
+                onClick={confirmDelete}
+                disabled={deleteBusy}
+                className="rounded-full bg-red-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                {deleteBusy ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

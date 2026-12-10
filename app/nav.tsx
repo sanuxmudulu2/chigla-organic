@@ -7,10 +7,9 @@ import { ICONS } from "./icons";
 const items = [
   { href: "/", label: "Home", icon: ICONS.home },
   { href: "/accounts", label: "Accounts", icon: ICONS.people },
-  { href: "/create", label: "Create", icon: ICONS.clapper },
+  { href: "/post", label: "Post", icon: ICONS.clapper },
   { href: "/text", label: "Text", icon: ICONS.text },
   { href: "/settings", label: "Settings", icon: ICONS.gear },
-  { href: "/test-post", label: "Send a test", icon: ICONS.send },
 ];
 
 export function Nav() {

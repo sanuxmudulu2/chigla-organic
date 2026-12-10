@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_SCHEDULE, todayIn } from "@/lib/config";
 import { renderToday } from "@/lib/render";
-import { deleteRenderedVideo } from "@/lib/render-store";
+import { deleteRenderedVideos } from "@/lib/render-store";
 import { getSettings } from "@/lib/settings";
 
 export const maxDuration = 300;
@@ -30,16 +30,21 @@ export async function POST(req: Request) {
   }
 }
 
-// Deletes one of today's rendered videos - from Vercel Blob as well as the database - so it can
-// be re-made from scratch. ?post=<post number>
+// Deletes any number of today's rendered videos at once - from Vercel Blob as well as the
+// database - so those slots can be made again. Body: { posts: number[] }
 export async function DELETE(req: Request) {
-  const postNumber = Number(new URL(req.url).searchParams.get("post"));
-  if (!Number.isInteger(postNumber) || postNumber < 1)
-    return NextResponse.json({ error: "Missing or invalid post number" }, { status: 400 });
+  let posts: number[] = [];
+  try {
+    const body = (await req.json()) as { posts?: unknown };
+    if (Array.isArray(body.posts)) posts = body.posts.filter((n): n is number => Number.isInteger(n) && n > 0);
+  } catch {
+    // No body (or not JSON) - posts stays empty, handled below.
+  }
+  if (posts.length === 0) return NextResponse.json({ error: "No posts selected" }, { status: 400 });
   try {
     const date = todayIn(DEFAULT_SCHEDULE.timeZone);
-    await deleteRenderedVideo(date, postNumber);
-    return NextResponse.json({ ok: true });
+    await deleteRenderedVideos(date, posts);
+    return NextResponse.json({ ok: true, deleted: posts.length });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

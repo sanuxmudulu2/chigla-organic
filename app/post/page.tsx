@@ -1,15 +1,16 @@
 import { DEFAULT_SCHEDULE, todayIn } from "@/lib/config";
 import { dbProblem, dbReady } from "@/lib/db";
+import { listOfferNames } from "@/lib/drive";
 import { getPostStatuses } from "@/lib/post-log";
 import { listRenderedVideos } from "@/lib/render-store";
 import { getSettings } from "@/lib/settings";
 import { listProfiles } from "@/lib/uploadpost";
 import { Notice, PageHeader } from "../ui";
-import { CreatePanel } from "./panel";
+import { PostPanel } from "./panel";
 
-export const metadata = { title: "Create · CHIGLA" };
+export const metadata = { title: "Post · CHIGLA" };
 
-export default async function CreatePage() {
+export default async function PostPage() {
   const { settings } = await getSettings();
   const date = todayIn(DEFAULT_SCHEDULE.timeZone);
   const accounts = DEFAULT_SCHEDULE.accounts;
@@ -20,6 +21,8 @@ export default async function CreatePage() {
   let statuses: Awaited<ReturnType<typeof getPostStatuses>>["statuses"] = {};
   let profiles: string[] = [];
   let profilesError: string | undefined;
+  let offers: string[] = [];
+  let offersError: string | undefined;
 
   if (dbReady()) {
     try {
@@ -33,19 +36,23 @@ export default async function CreatePage() {
   } catch (e) {
     profilesError = (e as Error).message;
   }
+  try {
+    offers = await listOfferNames();
+  } catch (e) {
+    offersError = (e as Error).message;
+  }
 
   return (
     <>
-      <PageHeader
-        title="Create"
-        sub={settings.activeOffer ? `Active offer: ${settings.activeOffer}` : "No active offer set - pick one in Settings."}
-      />
+      <PageHeader title="Post" sub="Combine today's clips into videos, then send them to your accounts." />
       {dbProblem() && <Notice>{dbProblem()}</Notice>}
       {videosError && !dbProblem() && <Notice>{videosError}</Notice>}
       {profilesError && <Notice>Can&apos;t load accounts from Upload-Post: {profilesError}</Notice>}
+      {offersError && <Notice>Can&apos;t read the Offers folder in Drive: {offersError}</Notice>}
 
-      <CreatePanel
+      <PostPanel
         activeOffer={settings.activeOffer}
+        offers={offers}
         totalSlots={totalSlots}
         accounts={accounts}
         videos={videos}

@@ -21,7 +21,7 @@ const YOUTUBE = [
   ["public", "Public"],
 ];
 
-export function SettingsForm({ initial, offers }: { initial: Settings; offers: string[] }) {
+export function SettingsForm({ initial }: { initial: Settings }) {
   const router = useRouter();
   const [s, setS] = useState<Settings>(initial);
   const [saved, setSaved] = useState(false);
@@ -87,31 +87,6 @@ export function SettingsForm({ initial, offers }: { initial: Settings; offers: s
           />
           minutes
         </label>
-      </Card>
-
-      <Card title="Active offer">
-        <p className="mb-3 text-sm text-stone-500">Which Offers/&lt;name&gt; folder in Drive the Create page renders from.</p>
-        {offers.length > 0 ? (
-          <select
-            value={s.activeOffer}
-            onChange={(e) => setS({ ...s, activeOffer: e.target.value })}
-            className={`${field} block w-full max-w-xs`}
-          >
-            <option value="">Pick an offer...</option>
-            {offers.map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            value={s.activeOffer}
-            onChange={(e) => setS({ ...s, activeOffer: e.target.value })}
-            placeholder="e.g. Target"
-            className={`${field} block w-full max-w-xs`}
-          />
-        )}
       </Card>
 
       <Card title="Posting">

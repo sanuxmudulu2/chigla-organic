@@ -1,7 +1,7 @@
 "use server";
 
 // Everything the dashboard can change. Each function checks its input, then writes to Supabase.
-import { saveSettings, type Settings } from "@/lib/settings";
+import { getSettings, saveSettings, type Settings } from "@/lib/settings";
 import {
   addCaption,
   addHashtag,
@@ -47,6 +47,15 @@ export async function saveSettingsAction(s: Settings): Promise<Result> {
   }
   if (typeof s.activeOffer !== "string") return { ok: false, error: "Pick an active offer." };
   return run(() => saveSettings(s));
+}
+
+// Changes just the active offer (used on the Post page) without touching the rest of Settings.
+export async function setActiveOfferAction(offer: string): Promise<Result> {
+  if (typeof offer !== "string") return { ok: false, error: "Pick an offer." };
+  return run(async () => {
+    const { settings } = await getSettings();
+    await saveSettings({ ...settings, activeOffer: offer });
+  });
 }
 
 // ---- Captions ----

@@ -28,15 +28,18 @@ export const listRenderedVideos = (date: string) =>
 
 export const upsertRenderedVideo = (row: RenderedVideo) => upsert("rendered_videos", row, "post_date,post_number");
 
-// Removes one rendered video's file from Vercel Blob, then its row - so re-pressing Create
-// makes that slot again instead of leaving it "already done", and nothing lingers in storage.
-export async function deleteRenderedVideo(date: string, postNumber: number): Promise<void> {
+// Removes any number of rendered videos' files from Vercel Blob, then their rows - so
+// re-pressing Create makes those slots again instead of leaving them "already done", and
+// nothing lingers in storage.
+export async function deleteRenderedVideos(date: string, postNumbers: number[]): Promise<void> {
+  if (postNumbers.length === 0) return;
+  const list = postNumbers.join(",");
   const rows = await select<Pick<RenderedVideo, "blob_url">>(
     "rendered_videos",
-    `post_date=eq.${date}&post_number=eq.${postNumber}&select=blob_url`,
+    `post_date=eq.${date}&post_number=in.(${list})&select=blob_url`,
   );
-  if (rows[0]) await del(rows[0].blob_url);
-  await remove("rendered_videos", `post_date=eq.${date}&post_number=eq.${postNumber}`);
+  if (rows.length) await del(rows.map((r) => r.blob_url));
+  await remove("rendered_videos", `post_date=eq.${date}&post_number=in.(${list})`);
 }
 
 export async function getSceneState(offer: string): Promise<Partial<Record<Scene, string>>> {
