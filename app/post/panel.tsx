@@ -6,7 +6,7 @@ import type { PostStatus } from "@/lib/post-log";
 import type { RenderedVideo } from "@/lib/render-store";
 import { PLATFORMS, type Platform } from "@/lib/uploadpost";
 import { setActiveOfferAction } from "../actions";
-import { Card, Pill } from "../ui";
+import { Card, ConfirmDialog, Pill } from "../ui";
 import { PLATFORM_STYLE, PlatformLogo } from "../platform-logos";
 
 const PLATFORM_LABEL: Record<Platform, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
@@ -362,31 +362,15 @@ export function PostPanel({
         </div>
       </Card>
 
-      {confirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl dark:bg-stone-900">
-            <h3 className="text-lg font-semibold text-stone-900 dark:text-white">
-              Delete {selectedReady.length} video{selectedReady.length === 1 ? "" : "s"}?
-            </h3>
-            <p className="mt-2 text-sm text-stone-600 dark:text-stone-400">
-              This removes them from storage too. Those slots can be made again afterwards.
-            </p>
-            {deleteMsg && <p className="mt-2 text-sm text-red-600">{deleteMsg}</p>}
-            <div className="mt-5 flex justify-end gap-3">
-              <button onClick={() => setConfirmOpen(false)} disabled={deleteBusy} className={secondary}>
-                Cancel
-              </button>
-              <button
-                onClick={confirmDelete}
-                disabled={deleteBusy}
-                className="rounded-full bg-red-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
-              >
-                {deleteBusy ? "Deleting..." : "Delete"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmOpen}
+        title={`Delete ${selectedReady.length} video${selectedReady.length === 1 ? "" : "s"}?`}
+        body="This removes them from storage too. Those slots can be made again afterwards."
+        busy={deleteBusy}
+        error={deleteMsg}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={confirmDelete}
+      />
     </>
   );
 }

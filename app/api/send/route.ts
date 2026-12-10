@@ -43,7 +43,7 @@ export async function POST(req: Request) {
     }
     for (const profile of profiles) {
       for (const platform of platforms) {
-        const text = composePostText(video.hook_text, captions, hashtags, settings.tagsPerPlatform[platform]);
+        const text = composePostText(video.hook_text, captions, hashtags, video.offer);
         try {
           const facebookPageId = platform === "facebook" ? (pageIdByProfile[profile] ?? undefined) : undefined;
           const r = await uploadVideoByUrl({

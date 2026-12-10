@@ -6,6 +6,7 @@ import {
   addCaption,
   addHashtag,
   addHooksBulk,
+  deleteAllHooks,
   deleteCaption,
   deleteHashtag,
   deleteHook,
@@ -13,8 +14,8 @@ import {
   setFacebookPageId,
   setHashtagActive,
   setHookActive,
+  type HashtagCategory,
 } from "@/lib/content";
-import { PLATFORMS } from "@/lib/uploadpost";
 
 export type Result = { ok: true } | { ok: false; error: string };
 
@@ -41,10 +42,6 @@ export async function saveSettingsAction(s: Settings): Promise<Result> {
     return { ok: false, error: "Pick a valid TikTok privacy setting." };
   if (!["private", "unlisted", "public"].includes(s.youtubePrivacy))
     return { ok: false, error: "Pick a valid YouTube privacy setting." };
-  for (const p of PLATFORMS) {
-    const n = s.tagsPerPlatform[p];
-    if (!Number.isInteger(n) || n < 0 || n > 10) return { ok: false, error: "Hashtags per platform must be 0 to 10." };
-  }
   if (typeof s.activeOffer !== "string") return { ok: false, error: "Pick an active offer." };
   return run(() => saveSettings(s));
 }
@@ -77,12 +74,15 @@ export async function deleteCaptionAction(id: number): Promise<Result> {
 }
 
 // ---- Hashtags ----
-export async function addHashtagAction(tag: string): Promise<Result> {
+export async function addHashtagAction(tag: string, category: HashtagCategory, offer?: string): Promise<Result> {
   let t = tag.trim().replace(/\s+/g, "");
   if (!t) return { ok: false, error: "Write a hashtag first." };
   if (!t.startsWith("#")) t = `#${t}`;
   if (t.length < 2 || t.length > 100) return { ok: false, error: "Hashtags must be 1 to 99 characters." };
-  return run(() => addHashtag(t));
+  if (!["broad", "company", "product"].includes(category)) return { ok: false, error: "Unknown hashtag category." };
+  const o = category === "company" ? (offer ?? "").trim() : null;
+  if (category === "company" && !o) return { ok: false, error: "Pick which offer this hashtag belongs to." };
+  return run(() => addHashtag(t, category, o));
 }
 
 export async function setHashtagActiveAction(id: number, active: boolean): Promise<Result> {
@@ -114,6 +114,11 @@ export async function setHookActiveAction(id: number, active: boolean): Promise<
 export async function deleteHookAction(id: number): Promise<Result> {
   if (!isId(id)) return { ok: false, error: "Unknown hook." };
   return run(() => deleteHook(id));
+}
+
+// Clears every hook at once, for starting the next day's batch from scratch.
+export async function clearHooksAction(): Promise<Result> {
+  return run(() => deleteAllHooks());
 }
 
 // ---- Profile details ----

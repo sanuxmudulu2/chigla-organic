@@ -3,11 +3,9 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Settings } from "@/lib/settings";
-import { PLATFORMS, type Platform } from "@/lib/uploadpost";
 import { saveSettingsAction } from "../actions";
-import { Card } from "../ui";
+import { Card, Toggle } from "../ui";
 
-const LABEL: Record<Platform, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
 const field = "rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-base outline-none focus:border-indigo-500";
 const TIKTOK = [
   ["SELF_ONLY", "Only me (test)"],
@@ -90,14 +88,10 @@ export function SettingsForm({ initial }: { initial: Settings }) {
       </Card>
 
       <Card title="Posting">
-        <label className="flex items-center gap-3 text-base text-stone-800">
-          <input
-            type="checkbox"
-            checked={s.postingEnabled}
-            onChange={(e) => setS({ ...s, postingEnabled: e.target.checked })}
-          />
-          Posting is on
-        </label>
+        <div className="flex items-center gap-3">
+          <Toggle checked={s.postingEnabled} onChange={(v) => setS({ ...s, postingEnabled: v })} />
+          <span className="text-base text-stone-800">Posting is {s.postingEnabled ? "on" : "off"}</span>
+        </div>
         <p className="mt-2 text-sm text-stone-500">Turn this off to stop every post without changing the schedule.</p>
       </Card>
 
@@ -123,24 +117,6 @@ export function SettingsForm({ initial }: { initial: Settings }) {
               ))}
             </select>
           </label>
-        </div>
-      </Card>
-
-      <Card title="Hashtags per post">
-        <div className="grid gap-4 sm:grid-cols-2">
-          {PLATFORMS.map((p) => (
-            <label key={p} className="flex items-center justify-between gap-3 text-base text-stone-700">
-              {LABEL[p]}
-              <input
-                type="number"
-                min={0}
-                max={10}
-                value={s.tagsPerPlatform[p]}
-                onChange={(e) => setS({ ...s, tagsPerPlatform: { ...s.tagsPerPlatform, [p]: Number(e.target.value) } })}
-                className={`${field} w-24`}
-              />
-            </label>
-          ))}
         </div>
       </Card>
 

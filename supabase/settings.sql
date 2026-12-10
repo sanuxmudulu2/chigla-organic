@@ -1,7 +1,7 @@
 -- Settings: the dashboard's editable values, one row per setting.
 --
--- Purpose: session times, stagger, posting on/off, privacy defaults, and how many hashtags to
---          pick per platform. The Settings page reads and writes this table.
+-- Purpose: session times, stagger, posting on/off, and privacy defaults. The Settings page reads
+--          and writes this table (the active offer is read/written from the Post page instead).
 -- Writes:  the Settings page (server, secret key). Nothing in the browser can touch it.
 --
 -- Run once in Supabase: SQL Editor -> New query -> paste -> Run.
@@ -21,6 +21,9 @@ insert into public.settings (key, value) values
   ('posting_enabled', 'true'),                                      -- false pauses all posting
   ('tiktok_privacy', '"SELF_ONLY"'),                                -- SELF_ONLY = only you can see it
   ('youtube_privacy', '"private"'),                                 -- private | unlisted | public
-  ('tags_per_platform', '{"tiktok":3,"instagram":3,"youtube":3,"facebook":3}'),
   ('active_offer', '""')                                            -- which Offers/<name> folder to render from
 on conflict (key) do nothing;
+
+-- If you ran an older version of this file, a leftover 'tags_per_platform' row may still be
+-- here - harmless, the app no longer reads it. Delete it if you'd like a clean table:
+-- delete from public.settings where key = 'tags_per_platform';
