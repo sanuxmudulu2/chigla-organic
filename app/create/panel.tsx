@@ -15,6 +15,18 @@ const secondary = "rounded-full border border-stone-300 bg-white px-4 py-2 text-
 type RenderResponse = { created: number; alreadyDone: number; errors: string[] } | { error: string };
 type SendResponse = { results: { postNumber: number; profile: string; platform: Platform; ok: boolean; error?: string }[] } | { error: string };
 
+// The server can fail before our route even runs (e.g. Vercel's 5-minute function limit), in
+// which case the response body is Vercel's own HTML/text error page, not our JSON. Parsing that
+// with res.json() throws a confusing "Unexpected token" error, so read it as text first.
+async function readJson<T>(res: Response): Promise<T | { error: string }> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return { error: res.ok ? "The server sent back something unexpected." : `The request failed (HTTP ${res.status}), possibly from taking too long. Already-made videos are safe - try again, maybe with a smaller count.` };
+  }
+}
+
 export function CreatePanel({
   activeOffer,
   totalSlots,
@@ -53,7 +65,7 @@ export function CreatePanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ count }),
       });
-      const j: RenderResponse = await res.json();
+      const j = await readJson<RenderResponse>(res);
       if ("error" in j) setRenderMsg(j.error);
       else {
         setRenderMsg(`Made ${j.created} new video${j.created === 1 ? "" : "s"}.${j.alreadyDone ? ` ${j.alreadyDone} already existed.` : ""}`);
@@ -84,6 +96,30 @@ export function CreatePanel({
     setSelectedProfiles((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]));
   }
 
+  const [deletingPost, setDeletingPost] = useState<number | null>(null);
+
+  async function deleteVideo(n: number) {
+    if (!window.confirm(`Delete post ${n}'s video? It's removed from storage too, and the slot can be made again.`)) return;
+    setDeletingPost(n);
+    try {
+      const res = await fetch(`/api/render?post=${n}`, { method: "DELETE" });
+      const j = await readJson<{ ok: true } | { error: string }>(res);
+      if ("error" in j) window.alert(j.error);
+      else {
+        setSelected((cur) => {
+          const next = new Set(cur);
+          next.delete(n);
+          return next;
+        });
+        router.refresh();
+      }
+    } catch (e) {
+      window.alert((e as Error).message);
+    } finally {
+      setDeletingPost(null);
+    }
+  }
+
   async function send() {
     setSendBusy(true);
     setSendMsg(null);
@@ -93,7 +129,7 @@ export function CreatePanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ postNumbers: [...selected], platforms, profiles: selectedProfiles }),
       });
-      const j: SendResponse = await res.json();
+      const j = await readJson<SendResponse>(res);
       if ("error" in j) setSendMsg({ ok: false, text: j.error });
       else {
         const okCount = j.results.filter((r) => r.ok).length;
@@ -240,6 +276,13 @@ export function CreatePanel({
                   <>
                     <video controls src={v.blob_url} className="w-full rounded-lg bg-black" style={{ aspectRatio: "9/16" }} />
                     <p className="mt-2 line-clamp-2 text-sm text-stone-600">{v.hook_text}</p>
+                    <button
+                      onClick={() => deleteVideo(n)}
+                      disabled={deletingPost === n}
+                      className="mt-2 text-sm font-medium text-red-600 hover:underline disabled:opacity-50"
+                    >
+                      {deletingPost === n ? "Deleting..." : "Delete video"}
+                    </button>
                   </>
                 ) : (
                   <p className="flex aspect-[9/16] items-center justify-center rounded-lg bg-stone-100 text-sm text-stone-400">

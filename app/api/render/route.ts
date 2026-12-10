@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_SCHEDULE, todayIn } from "@/lib/config";
 import { renderToday } from "@/lib/render";
+import { deleteRenderedVideo } from "@/lib/render-store";
 import { getSettings } from "@/lib/settings";
 
 export const maxDuration = 300;
@@ -24,6 +25,21 @@ export async function POST(req: Request) {
     const date = todayIn(DEFAULT_SCHEDULE.timeZone);
     const result = await renderToday(settings.activeOffer, date, settings.sessionTimes, count);
     return NextResponse.json(result);
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+  }
+}
+
+// Deletes one of today's rendered videos - from Vercel Blob as well as the database - so it can
+// be re-made from scratch. ?post=<post number>
+export async function DELETE(req: Request) {
+  const postNumber = Number(new URL(req.url).searchParams.get("post"));
+  if (!Number.isInteger(postNumber) || postNumber < 1)
+    return NextResponse.json({ error: "Missing or invalid post number" }, { status: 400 });
+  try {
+    const date = todayIn(DEFAULT_SCHEDULE.timeZone);
+    await deleteRenderedVideo(date, postNumber);
+    return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
