@@ -3,20 +3,16 @@ import { dbReady } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { getPostStatuses } from "@/lib/post-log";
 import { listRenderedVideosSince } from "@/lib/render-store";
-import { buildPlan } from "@/lib/schedule";
 import { getGlitchyToday, glitchyConfigured, type GlitchyToday } from "@/lib/glitchy";
 import { listPostAnalytics, listPostAnalyticsSince, tierFor, type PostAnalyticsRow } from "@/lib/post-analytics";
 import { PLATFORMS } from "@/lib/uploadpost";
-import { Card, Notice, PageHeader } from "./ui";
-import { Countdown } from "./live";
+import { Notice, Card } from "./ui";
 import { DaySessions } from "./sessions";
 import { AnalyticsRefresher } from "./analytics-refresher";
-import { PLATFORM_BAR, RankedBars, StatTile, formatCompact, formatMoney } from "./charts";
+import { PLATFORM_BAR, RankedBars, StatTile, HourlyLineChart, formatCompact, formatMoney } from "./charts";
 import { PlatformLogo, type PlatformKey } from "./platform-logos";
 import { ViralWatch, type ViralRow } from "./viral-watch";
 
-const TIME = new Intl.DateTimeFormat("en-US", { timeZone: S.timeZone, hour: "numeric", minute: "2-digit" });
-const DAY = new Intl.DateTimeFormat("en-US", { timeZone: S.timeZone, weekday: "long", day: "numeric", month: "long" });
 const PLATFORM_NAME: Record<PlatformKey, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
 
 function addDays(date: string, n: number): string {
@@ -61,15 +57,9 @@ export default async function TodayPage() {
     }
   }
 
-  const plan = buildPlan({ ...S, sessionTimes: settings.sessionTimes, staggerMinutes: settings.staggerMinutes }, today, 1);
-  // The page is dynamic (see layout's connection()), so reading the clock per request is intended.
-  // eslint-disable-next-line react-hooks/purity
-  const now = Date.now();
-  const nextIndex = plan.findIndex((p) => Date.parse(p.publishAt) > now);
-  const next = nextIndex === -1 ? null : plan[nextIndex];
-
-  // Glitchy's hour field is 1-24; only show hours that have actually happened today.
-  const nyHourStr = new Intl.DateTimeFormat("en-US", { timeZone: S.timeZone, hour: "2-digit", hour12: false }).format(new Date(now));
+  // Glitchy's hour field is 1-24; only show hours that have actually happened today. The page is
+  // dynamic (see layout's connection()), so reading the clock per request is intended.
+  const nyHourStr = new Intl.DateTimeFormat("en-US", { timeZone: S.timeZone, hour: "2-digit", hour12: false }).format(new Date());
   const currentHour = (parseInt(nyHourStr, 10) % 24) + 1;
   const elapsedHourly = glitchy?.hourly.filter((h) => h.hour <= currentHour) ?? [];
 
@@ -116,7 +106,6 @@ export default async function TodayPage() {
   return (
     <>
       <AnalyticsRefresher />
-      <PageHeader title="Home" sub={`${DAY.format(new Date())} · New York time`} />
 
       {notices.length > 0 && (
         <div className="space-y-1 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
@@ -126,43 +115,28 @@ export default async function TodayPage() {
         </div>
       )}
 
-      <Card title="Next post">
-        {!settings.postingEnabled ? (
-          <p className="text-lg text-stone-700 dark:text-stone-300">Posting is paused in Settings.</p>
-        ) : next ? (
-          <>
-            <div className="text-4xl font-semibold text-stone-900 dark:text-white">Post {nextIndex + 1}</div>
-            <p className="mt-3 text-base text-stone-600 dark:text-stone-400">
-              at {TIME.format(new Date(next.publishAt))} · starts in{" "}
-              <span className="font-semibold text-stone-900 dark:text-white">
-                <Countdown target={next.publishAt} />
-              </span>
-            </p>
-          </>
-        ) : (
-          <p className="text-lg text-stone-700 dark:text-stone-300">No more posts today.</p>
-        )}
-      </Card>
-
       <Card title="Clicks & conversions (Glitchy, today)">
         {!glitchyConfigured() ? (
-          <Notice>Set GLITCHY_TOKEN in .env.local to show today&apos;s clicks, conversions and revenue here.</Notice>
+          <Notice>
+            GLITCHY_TOKEN isn&apos;t set for this deployment. Add it as an environment variable in the Vercel project
+            settings (Production, and redeploy) - or in <code>.env.local</code> for local development.
+          </Notice>
         ) : glitchy ? (
-          <div className="grid grid-cols-1 gap-6 divide-y divide-stone-200 sm:grid-cols-3 sm:divide-y-0 sm:divide-x dark:divide-stone-800">
-            <StatTile label="Clicks" value={formatCompact(glitchy.totalClicks)} sparkline={elapsedHourly.map((h) => h.clicks)} />
-            <StatTile
-              label="Conversions"
-              value={formatCompact(glitchy.totalConversions)}
-              sparkline={elapsedHourly.map((h) => h.conversions)}
-              accentClassName="fill-emerald-500 dark:fill-emerald-400"
-            />
-            <StatTile
-              label="Revenue"
-              value={formatMoney(glitchy.totalRevenue)}
-              sparkline={elapsedHourly.map((h) => h.revenue)}
-              accentClassName="fill-pink-500 dark:fill-pink-400"
-            />
-          </div>
+          <>
+            <div className="grid grid-cols-1 gap-6 divide-y divide-stone-200 sm:grid-cols-3 sm:divide-y-0 sm:divide-x dark:divide-stone-800">
+              <StatTile label="Clicks" value={formatCompact(glitchy.totalClicks)} />
+              <StatTile label="Conversions" value={formatCompact(glitchy.totalConversions)} />
+              <StatTile label="Revenue" value={formatMoney(glitchy.totalRevenue)} />
+            </div>
+            <div className="mt-6 border-t border-stone-200 pt-6 dark:border-stone-800">
+              <div className="mb-2 text-sm font-medium text-stone-500">Earnings per hour</div>
+              <HourlyLineChart
+                points={elapsedHourly.map((h) => ({ hour: h.hour, value: h.revenue }))}
+                valueFormatter={formatMoney}
+                accentClassName="text-pink-500 dark:text-pink-400"
+              />
+            </div>
+          </>
         ) : (
           <p className="text-base text-stone-600 dark:text-stone-400">No data yet.</p>
         )}

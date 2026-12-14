@@ -20,7 +20,7 @@ const PLATFORM_NAME: Record<PlatformKey, string> = { tiktok: "TikTok", instagram
 // front, so this can be checked at a glance from a phone. Sorted highest tier, then most views.
 export function ViralWatch({ rows }: { rows: ViralRow[] }) {
   return (
-    <Card title="🔥 Viral watch" className="!p-0 overflow-x-auto">
+    <Card title="Viral watch" className="!p-0 overflow-x-auto">
       {rows.length === 0 ? (
         <p className="p-6 text-base text-stone-600 dark:text-stone-400">
           Nothing has crossed the Trending threshold in the last 7 days yet.
