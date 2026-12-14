@@ -6,14 +6,16 @@ import { getSettings } from "@/lib/settings";
 
 export const maxDuration = 300;
 
-// Renders today's not-yet-made combined videos for the active offer. Safe to call more than
-// once: already-rendered posts are skipped, so this just fills in whatever is missing.
+// Renders today's not-yet-made combined videos for the active offer + product. Safe to call
+// more than once: already-rendered posts are skipped, so this just fills in whatever is missing.
 // Optional JSON body { count } caps how many new videos this call makes (e.g. 1 for a quick
 // test), instead of filling every slot in the day's schedule.
 export async function POST(req: Request) {
   const { settings } = await getSettings();
   if (!settings.activeOffer)
     return NextResponse.json({ error: "No active offer is set. Pick one in Settings first." }, { status: 400 });
+  if (!settings.activeProduct)
+    return NextResponse.json({ error: "No active product is set. Pick one on the Post page first." }, { status: 400 });
   let count: number | undefined;
   try {
     const body = (await req.json()) as { count?: number };
@@ -23,7 +25,14 @@ export async function POST(req: Request) {
   }
   try {
     const date = todayIn(DEFAULT_SCHEDULE.timeZone);
-    const result = await renderToday(settings.activeOffer, date, settings.sessionTimes, count);
+    const result = await renderToday(
+      settings.activeOffer,
+      settings.activeProduct,
+      date,
+      settings.sessionTimes,
+      settings.unboxingCount,
+      count,
+    );
     return NextResponse.json(result);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });

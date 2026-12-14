@@ -1,6 +1,6 @@
 import { DEFAULT_SCHEDULE, todayIn } from "@/lib/config";
 import { dbProblem, dbReady } from "@/lib/db";
-import { listOfferNames } from "@/lib/drive";
+import { listOfferNames, listOfferProducts } from "@/lib/drive";
 import { getPostStatuses } from "@/lib/post-log";
 import { listRenderedVideos } from "@/lib/render-store";
 import { getSettings } from "@/lib/settings";
@@ -23,6 +23,8 @@ export default async function PostPage() {
   let profilesError: string | undefined;
   let offers: string[] = [];
   let offersError: string | undefined;
+  let products: string[] = [];
+  let productsError: string | undefined;
 
   if (dbReady()) {
     try {
@@ -41,6 +43,13 @@ export default async function PostPage() {
   } catch (e) {
     offersError = (e as Error).message;
   }
+  if (settings.activeOffer) {
+    try {
+      products = await listOfferProducts(settings.activeOffer);
+    } catch (e) {
+      productsError = (e as Error).message;
+    }
+  }
 
   return (
     <>
@@ -49,10 +58,13 @@ export default async function PostPage() {
       {videosError && !dbProblem() && <Notice>{videosError}</Notice>}
       {profilesError && <Notice>Can&apos;t load accounts from Upload-Post: {profilesError}</Notice>}
       {offersError && <Notice>Can&apos;t read the Offers folder in Drive: {offersError}</Notice>}
+      {productsError && !offersError && <Notice>Can&apos;t read the Shopping folder in Drive: {productsError}</Notice>}
 
       <PostPanel
         activeOffer={settings.activeOffer}
         offers={offers}
+        activeProduct={settings.activeProduct}
+        products={products}
         totalSlots={totalSlots}
         accounts={accounts}
         videos={videos}

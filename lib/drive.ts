@@ -128,10 +128,18 @@ export async function listClips(rootId?: string): Promise<DriveClip[]> {
 }
 
 // ---- Offers (the combined-video pipeline) ----
-// Layout: one folder named "Offers", one sub-folder per offer (e.g. "Target"), each containing
-// one sub-folder per scene below, each holding video clips.
-export const SCENES = ["Entry", "Shopping", "Checkout"] as const;
+// Layout: one folder named "Offers", one sub-folder per offer (e.g. "Target"). Entry and
+// Checkout are flat (one clip pool for the whole offer, since the walk-in and pay-and-leave
+// footage doesn't depend on what's being promoted). Shopping and Unboxing instead hold one
+// sub-folder per product (e.g. "iPad", "Plushies") - even an offer with only one product (e.g.
+// Nordstrom's "Bags") still needs that one sub-folder, so every offer has the same shape.
+// Unboxing is optional per offer and per product: a product with no Unboxing clips just never
+// gets an unboxing-ending video (see lib/render.ts).
+export const SCENES = ["Entry", "Shopping", "Checkout", "Unboxing"] as const;
 export type Scene = (typeof SCENES)[number];
+export const REQUIRED_SCENES = ["Entry", "Shopping", "Checkout"] as const;
+const FIXED_SCENES = ["Entry", "Checkout"] as const;
+const PRODUCT_SCENES = ["Shopping", "Unboxing"] as const;
 
 async function findNamedFolder(envVar: string, name: string): Promise<{ id: string; name: string }> {
   const fromEnv = process.env[envVar];
@@ -151,25 +159,55 @@ export async function listOfferNames(): Promise<string[]> {
   return folders.map((f) => f.name).sort((a, b) => natural(a, b));
 }
 
-export type SceneClips = Partial<Record<Scene, DriveVideo[]>>;
-
-// The clips available for one offer, one sorted list per scene. A scene missing its folder is
-// left out of the result; the caller reports that as "no videos in <scene>".
-export async function listSceneClips(offerName: string): Promise<SceneClips> {
+// One offer's immediate sub-folders (Entry, Shopping, Checkout, Unboxing - whichever exist).
+async function offerSubFolders(offerName: string): Promise<{ id: string; name: string }[]> {
   const root = await findOffersRoot();
   const offers = await list(`'${root.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
   const offer = offers.find((f) => f.name.trim().toLowerCase() === offerName.trim().toLowerCase());
   if (!offer) throw new Error(`No "${offerName}" folder inside Offers`);
-  const sceneFolders = await list(`'${offer.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
+  return list(`'${offer.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
+}
+
+// The product names available for an offer (Shopping's immediate sub-folders), e.g. ["iPad", "Plushies"].
+export async function listOfferProducts(offerName: string): Promise<string[]> {
+  const subs = await offerSubFolders(offerName);
+  const shopping = subs.find((f) => f.name.trim().toLowerCase() === "shopping");
+  if (!shopping) throw new Error(`No "Shopping" folder inside Offers/${offerName}`);
+  const products = await list(`'${shopping.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
+  return products.map((f) => f.name).sort((a, b) => natural(a, b));
+}
+
+export type SceneClips = Partial<Record<Scene, DriveVideo[]>>;
+
+// The clips available for one offer + product, one sorted list per scene. A scene missing its
+// folder (Entry/Checkout) or its product sub-folder (Shopping/Unboxing) is left out of the
+// result - the caller treats a missing Unboxing as "no unboxing footage for this product yet"
+// (fine, optional) and a missing Entry/Shopping/Checkout as an error (see REQUIRED_SCENES).
+export async function listSceneClips(offerName: string, product: string): Promise<SceneClips> {
+  const subs = await offerSubFolders(offerName);
   const out: SceneClips = {};
+
   await Promise.all(
-    SCENES.map(async (scene) => {
-      const folder = sceneFolders.find((f) => f.name.trim().toLowerCase() === scene.toLowerCase());
+    FIXED_SCENES.map(async (scene) => {
+      const folder = subs.find((f) => f.name.trim().toLowerCase() === scene.toLowerCase());
       if (!folder) return;
       const files = await list(`'${folder.id}' in parents and trashed=false`);
       out[scene] = files.filter((f) => f.mimeType.startsWith("video/")).sort((a, b) => natural(a.name, b.name));
     }),
   );
+
+  await Promise.all(
+    PRODUCT_SCENES.map(async (scene) => {
+      const sceneFolder = subs.find((f) => f.name.trim().toLowerCase() === scene.toLowerCase());
+      if (!sceneFolder) return;
+      const productFolders = await list(`'${sceneFolder.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
+      const productFolder = productFolders.find((f) => f.name.trim().toLowerCase() === product.trim().toLowerCase());
+      if (!productFolder) return;
+      const files = await list(`'${productFolder.id}' in parents and trashed=false`);
+      out[scene] = files.filter((f) => f.mimeType.startsWith("video/")).sort((a, b) => natural(a.name, b.name));
+    }),
+  );
+
   return out;
 }
 

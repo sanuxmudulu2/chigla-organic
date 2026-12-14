@@ -1,7 +1,9 @@
 "use server";
 
 // Everything the dashboard can change. Each function checks its input, then writes to Supabase.
+import { DEFAULT_SCHEDULE } from "@/lib/config";
 import { getSettings, saveSettings, type Settings } from "@/lib/settings";
+import { PLATFORMS } from "@/lib/uploadpost";
 import {
   addCaption,
   addHashtag,
@@ -43,15 +45,33 @@ export async function saveSettingsAction(s: Settings): Promise<Result> {
   if (!["private", "unlisted", "public"].includes(s.youtubePrivacy))
     return { ok: false, error: "Pick a valid YouTube privacy setting." };
   if (typeof s.activeOffer !== "string") return { ok: false, error: "Pick an active offer." };
+  const totalSlots = DEFAULT_SCHEDULE.accounts * s.sessionTimes.length;
+  if (!Number.isInteger(s.unboxingCount) || s.unboxingCount < 0 || s.unboxingCount > totalSlots)
+    return { ok: false, error: `Videos ending in Unboxing must be 0 to ${totalSlots}.` };
+  for (const p of PLATFORMS) {
+    const t = s.viralTiers?.[p];
+    if (!Array.isArray(t) || t.length !== 3 || !t.every((n) => Number.isInteger(n) && n > 0) || !(t[0] < t[1] && t[1] < t[2]))
+      return { ok: false, error: `${p}'s viral thresholds must be three increasing positive numbers.` };
+  }
   return run(() => saveSettings(s));
 }
 
 // Changes just the active offer (used on the Post page) without touching the rest of Settings.
+// Clears the active product too, since the product list depends on which offer is picked.
 export async function setActiveOfferAction(offer: string): Promise<Result> {
   if (typeof offer !== "string") return { ok: false, error: "Pick an offer." };
   return run(async () => {
     const { settings } = await getSettings();
-    await saveSettings({ ...settings, activeOffer: offer });
+    await saveSettings({ ...settings, activeOffer: offer, activeProduct: "" });
+  });
+}
+
+// Changes just the active product (used on the Post page) without touching the rest of Settings.
+export async function setActiveProductAction(product: string): Promise<Result> {
+  if (typeof product !== "string") return { ok: false, error: "Pick a product." };
+  return run(async () => {
+    const { settings } = await getSettings();
+    await saveSettings({ ...settings, activeProduct: product });
   });
 }
 

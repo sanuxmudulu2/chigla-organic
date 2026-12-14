@@ -8,34 +8,53 @@ import path from "node:path";
 import { put } from "@vercel/blob";
 import { DEFAULT_SCHEDULE } from "./config.ts";
 import { listHooks } from "./content.ts";
-import { downloadFile, listSceneClips, SCENES, type DriveVideo } from "./drive.ts";
+import { downloadFile, listSceneClips, REQUIRED_SCENES, type DriveVideo } from "./drive.ts";
 import { buildJoinArgs, runFfmpeg } from "./ffmpeg.ts";
 import { getSceneState, listRenderedVideos, setSceneState, upsertRenderedVideo } from "./render-store.ts";
-import { cyclePicks, hookIndexFor } from "./scene-pick.ts";
+import { cyclePicks, hookIndexFor, videoTypePattern } from "./scene-pick.ts";
 import { renderHookImage } from "./text-overlay.ts";
 
 const CONCURRENCY = 3; // modest parallelism so a 25-video batch finishes within the function's time budget
 
 export type RenderResult = { created: number; alreadyDone: number; errors: string[] };
 
+const findVideo = (pool: DriveVideo[], id: string | undefined) => (id ? pool.find((v) => v.id === id) : undefined);
+
 // Renders not-yet-rendered posts for `date`, for all (session, account) slots implied by
 // `sessionTimes` and the fixed account count. Safe to call again: posts already in
 // rendered_videos are skipped, so a partial or failed batch can just be retried. `count`, if
 // given, caps how many new videos this call makes (e.g. 1 for a quick test) instead of filling
 // every still-missing slot; later calls (with a higher or no count) fill in the rest.
-export async function renderToday(offer: string, date: string, sessionTimes: string[], count?: number): Promise<RenderResult> {
+//
+// Each video is Entry -> Shopping -> an ending, where the ending is Checkout for most posts and
+// Unboxing (if the product has any) for `unboxingCount` of them - see lib/scene-pick.ts for how
+// that mix is spread through the day and kept stable across retries.
+export async function renderToday(
+  offer: string,
+  product: string,
+  date: string,
+  sessionTimes: string[],
+  unboxingCount: number,
+  count?: number,
+): Promise<RenderResult> {
   if (!offer) throw new Error("No active offer is set. Pick one in Settings first.");
+  if (!product) throw new Error("No active product is set. Pick one on the Post page first.");
   const accounts = DEFAULT_SCHEDULE.accounts;
   const sessions = sessionTimes.length;
   const totalSlots = accounts * sessions;
 
   const [clips, hooks, existing] = await Promise.all([
-    listSceneClips(offer),
+    listSceneClips(offer, product),
     listHooks(),
     listRenderedVideos(date),
   ]);
 
-  for (const scene of SCENES) if (!clips[scene]?.length) throw new Error(`No videos in the "${scene}" folder for ${offer}`);
+  for (const scene of REQUIRED_SCENES) {
+    if (clips[scene]?.length) continue;
+    const where = scene === "Shopping" ? `${offer} / ${product}` : offer;
+    throw new Error(`No videos in the "${scene}" folder for ${where}`);
+  }
+  const hasUnboxing = (clips.Unboxing?.length ?? 0) > 0;
   const activeHooks = hooks.filter((h) => h.active);
   if (activeHooks.length === 0) throw new Error('No hooks yet - paste some in on the Text page');
 
@@ -45,12 +64,32 @@ export async function renderToday(offer: string, date: string, sessionTimes: str
   const slots = missing.slice(0, limit);
   if (slots.length === 0) return { created: 0, alreadyDone: existing.length, errors: [] };
 
-  const lastUsed = await getSceneState(offer);
-  const picks = {} as Record<(typeof SCENES)[number], DriveVideo[]>;
-  for (const scene of SCENES) {
-    const pool = clips[scene]!;
-    const avoidFirst = lastUsed[scene] ? pool.find((v) => v.id === lastUsed[scene]) : undefined;
-    picks[scene] = cyclePicks(pool, slots.length, { avoidFirst });
+  // The day's Checkout/Unboxing mix, fixed from date+offer+product so a retry or a partial
+  // batch lands on the exact same pattern. Only `slots` (the ones actually being made right
+  // now) are read out of it below.
+  const pattern = videoTypePattern(`${date}|${offer}|${product}`, totalSlots, hasUnboxing ? unboxingCount : 0);
+  const slotTypes = slots.map((n) => pattern[n - 1]);
+  const unboxingSlotCount = slotTypes.filter((t) => t === "unboxing").length;
+  const checkoutSlotCount = slotTypes.length - unboxingSlotCount;
+
+  const [fixedState, productState] = await Promise.all([getSceneState(offer, ""), getSceneState(offer, product)]);
+
+  const picks: { Entry: DriveVideo[]; Shopping: DriveVideo[]; Checkout?: DriveVideo[]; Unboxing?: DriveVideo[] } = {
+    Entry: cyclePicks(clips.Entry!, slots.length, { avoidFirst: findVideo(clips.Entry!, fixedState.Entry) }),
+    Shopping: cyclePicks(clips.Shopping!, slots.length, { avoidFirst: findVideo(clips.Shopping!, productState.Shopping) }),
+  };
+  if (checkoutSlotCount) picks.Checkout = cyclePicks(clips.Checkout!, checkoutSlotCount, { avoidFirst: findVideo(clips.Checkout!, fixedState.Checkout) });
+  if (unboxingSlotCount) picks.Unboxing = cyclePicks(clips.Unboxing!, unboxingSlotCount, { avoidFirst: findVideo(clips.Unboxing!, productState.Unboxing) });
+
+  // Walk `slots` once, handing each one the next Checkout or Unboxing pick in turn, so the two
+  // (each sized to just its own slots) line up with the full `slots` list in order.
+  const endings: { scene: "Checkout" | "Unboxing"; video: DriveVideo }[] = [];
+  {
+    let co = 0;
+    let un = 0;
+    for (const t of slotTypes) {
+      endings.push(t === "checkout" ? { scene: "Checkout", video: picks.Checkout![co++] } : { scene: "Unboxing", video: picks.Unboxing![un++] });
+    }
   }
 
   // A stable integer that changes once per calendar day, so the hook mapping rotates daily.
@@ -72,10 +111,10 @@ export async function renderToday(offer: string, date: string, sessionTimes: str
           const hook = activeHooks[hookIndex];
           const entry = picks.Entry[i];
           const shopping = picks.Shopping[i];
-          const checkout = picks.Checkout[i];
+          const ending = endings[i];
 
           const inputPaths = await Promise.all(
-            [entry, shopping, checkout].map(async (v, idx) => {
+            [entry, shopping, ending.video].map(async (v, idx) => {
               const blob = await downloadFile(v.id);
               const p = path.join(tmp, `${postNumber}-${idx}.mp4`);
               await writeFile(p, Buffer.from(await blob.arrayBuffer()));
@@ -102,11 +141,14 @@ export async function renderToday(offer: string, date: string, sessionTimes: str
             session,
             account,
             offer,
+            product,
+            video_type: ending.scene === "Checkout" ? "checkout" : "unboxing",
             hook_text: hook.text,
             blob_url: url,
             entry_name: entry.name,
             shopping_name: shopping.name,
-            checkout_name: checkout.name,
+            checkout_name: ending.scene === "Checkout" ? ending.video.name : undefined,
+            unboxing_name: ending.scene === "Unboxing" ? ending.video.name : undefined,
           });
           created++;
         } catch (e) {
@@ -117,11 +159,12 @@ export async function renderToday(offer: string, date: string, sessionTimes: str
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
     // Remember the last clip used per scene so the next batch (tomorrow, or a later retry)
-    // doesn't immediately repeat it.
-    for (const scene of SCENES) {
-      const last = picks[scene][picks[scene].length - 1];
-      if (last) await setSceneState(offer, scene, last.id);
-    }
+    // doesn't immediately repeat it. Entry/Checkout are offer-level (product ""); Shopping/
+    // Unboxing are per-product.
+    if (picks.Entry.length) await setSceneState(offer, "", "Entry", picks.Entry[picks.Entry.length - 1].id);
+    if (picks.Shopping.length) await setSceneState(offer, product, "Shopping", picks.Shopping[picks.Shopping.length - 1].id);
+    if (picks.Checkout?.length) await setSceneState(offer, "", "Checkout", picks.Checkout[picks.Checkout.length - 1].id);
+    if (picks.Unboxing?.length) await setSceneState(offer, product, "Unboxing", picks.Unboxing[picks.Unboxing.length - 1].id);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

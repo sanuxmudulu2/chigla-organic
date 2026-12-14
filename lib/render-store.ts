@@ -12,18 +12,30 @@ export type RenderedVideo = {
   session: number;
   account: number;
   offer: string;
+  product: string;
+  video_type: "checkout" | "unboxing";
   hook_text: string;
   blob_url: string;
   entry_name?: string;
   shopping_name?: string;
   checkout_name?: string;
+  unboxing_name?: string;
 };
 
 export const listRenderedVideos = (date: string) =>
   select<RenderedVideo>(
     "rendered_videos",
-    `post_date=eq.${date}&select=post_date,post_number,session,account,offer,hook_text,blob_url,` +
-      `entry_name,shopping_name,checkout_name&order=post_number.asc`,
+    `post_date=eq.${date}&select=post_date,post_number,session,account,offer,product,video_type,hook_text,` +
+      `blob_url,entry_name,shopping_name,checkout_name,unboxing_name&order=post_number.asc`,
+  );
+
+// Same, but every post on or after `sinceDate` - used by the Home page's viral watch table to
+// look up hook text for posts across several days at once.
+export const listRenderedVideosSince = (sinceDate: string) =>
+  select<RenderedVideo>(
+    "rendered_videos",
+    `post_date=gte.${sinceDate}&select=post_date,post_number,session,account,offer,product,video_type,hook_text,` +
+      `blob_url,entry_name,shopping_name,checkout_name,unboxing_name`,
   );
 
 export const upsertRenderedVideo = (row: RenderedVideo) => upsert("rendered_videos", row, "post_date,post_number");
@@ -42,13 +54,19 @@ export async function deleteRenderedVideos(date: string, postNumbers: number[]):
   await remove("rendered_videos", `post_date=eq.${date}&post_number=in.(${list})`);
 }
 
-export async function getSceneState(offer: string): Promise<Partial<Record<Scene, string>>> {
+// `product` is "" for the offer-level scenes (Entry, Checkout) and the real product name for
+// the per-product ones (Shopping, Unboxing) - see lib/drive.ts.
+export async function getSceneState(offer: string, product: string): Promise<Partial<Record<Scene, string>>> {
   const rows = await select<{ scene: Scene; last_file_id: string }>(
     "scene_state",
-    `offer=eq.${encodeURIComponent(offer)}&select=scene,last_file_id`,
+    `offer=eq.${encodeURIComponent(offer)}&product=eq.${encodeURIComponent(product)}&select=scene,last_file_id`,
   );
   return Object.fromEntries(rows.map((r) => [r.scene, r.last_file_id]));
 }
 
-export const setSceneState = (offer: string, scene: Scene, fileId: string) =>
-  upsert("scene_state", { offer, scene, last_file_id: fileId, updated_at: new Date().toISOString() }, "offer,scene");
+export const setSceneState = (offer: string, product: string, scene: Scene, fileId: string) =>
+  upsert(
+    "scene_state",
+    { offer, product, scene, last_file_id: fileId, updated_at: new Date().toISOString() },
+    "offer,product,scene",
+  );

@@ -2,11 +2,16 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { DEFAULT_SCHEDULE } from "@/lib/config";
 import type { Settings } from "@/lib/settings";
+import { PLATFORMS } from "@/lib/uploadpost";
 import { saveSettingsAction } from "../actions";
 import { Card, Toggle } from "../ui";
+import { PlatformLogo } from "../platform-logos";
 
 const field = "rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-base outline-none focus:border-indigo-500";
+const PLATFORM_NAME = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" } as const;
+const TIER_LABEL = ["Trending", "Potential viral", "Viral"];
 const TIKTOK = [
   ["SELF_ONLY", "Only me (test)"],
   ["PUBLIC_TO_EVERYONE", "Public"],
@@ -25,6 +30,8 @@ export function SettingsForm({ initial }: { initial: Settings }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+
+  const totalSlots = DEFAULT_SCHEDULE.accounts * s.sessionTimes.length;
 
   function save() {
     setError(null);
@@ -85,6 +92,59 @@ export function SettingsForm({ initial }: { initial: Settings }) {
           />
           minutes
         </label>
+      </Card>
+
+      <Card title="Video mix">
+        <label className="flex flex-wrap items-center gap-3 text-base text-stone-700">
+          Videos ending in Unboxing
+          <input
+            type="number"
+            min={0}
+            max={totalSlots}
+            value={s.unboxingCount}
+            onChange={(e) =>
+              setS({ ...s, unboxingCount: Math.max(0, Math.min(totalSlots, Number(e.target.value) || 0)) })
+            }
+            className={`${field} w-24`}
+          />
+          <span className="text-stone-400">of {totalSlots} (the rest end in Checkout)</span>
+        </label>
+        <p className="mt-2 text-sm text-stone-500">
+          Only used for a product that actually has Unboxing clips - otherwise every video ends in Checkout.
+        </p>
+      </Card>
+
+      <Card title="Viral watch thresholds">
+        <p className="mb-4 text-sm text-stone-500">
+          View counts the Home page&apos;s viral watch table uses to tier a post, per platform. Raise a platform&apos;s numbers if
+          it crosses them too easily to mean anything.
+        </p>
+        <div className="space-y-4">
+          {PLATFORMS.map((p) => (
+            <div key={p} className="flex flex-wrap items-center gap-3">
+              <span className="flex w-28 shrink-0 items-center gap-2 text-sm font-medium text-stone-700">
+                <PlatformLogo platform={p} />
+                {PLATFORM_NAME[p]}
+              </span>
+              {s.viralTiers[p].map((v, i) => (
+                <label key={i} className="flex items-center gap-2 text-sm text-stone-600">
+                  {TIER_LABEL[i]}
+                  <input
+                    type="number"
+                    min={1}
+                    value={v}
+                    onChange={(e) => {
+                      const next = [...s.viralTiers[p]] as [number, number, number];
+                      next[i] = Math.max(1, Number(e.target.value) || 1);
+                      setS({ ...s, viralTiers: { ...s.viralTiers, [p]: next } });
+                    }}
+                    className={`${field} w-28`}
+                  />
+                </label>
+              ))}
+            </div>
+          ))}
+        </div>
       </Card>
 
       <Card title="Posting">

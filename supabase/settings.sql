@@ -1,7 +1,8 @@
 -- Settings: the dashboard's editable values, one row per setting.
 --
 -- Purpose: session times, stagger, posting on/off, and privacy defaults. The Settings page reads
---          and writes this table (the active offer is read/written from the Post page instead).
+--          and writes this table (the active offer/product are read/written from the Post page
+--          instead).
 -- Writes:  the Settings page (server, secret key). Nothing in the browser can touch it.
 --
 -- Run once in Supabase: SQL Editor -> New query -> paste -> Run.
@@ -21,7 +22,11 @@ insert into public.settings (key, value) values
   ('posting_enabled', 'true'),                                      -- false pauses all posting
   ('tiktok_privacy', '"SELF_ONLY"'),                                -- SELF_ONLY = only you can see it
   ('youtube_privacy', '"private"'),                                 -- private | unlisted | public
-  ('active_offer', '""')                                            -- which Offers/<name> folder to render from
+  ('active_offer', '""'),                                           -- which Offers/<name> folder to render from
+  ('active_product', '""'),                                         -- which Shopping/<name> sub-folder to render from
+  ('unboxing_count', '7'),                                          -- of today's videos, how many end in Unboxing
+  ('viral_tiers', '{"tiktok":[3000,10000,50000],"instagram":[3000,10000,50000],"youtube":[3000,10000,50000],"facebook":[3000,10000,50000]}')
+                                                                     -- per platform: [Trending, Potential viral, Viral] view thresholds
 on conflict (key) do nothing;
 
 -- If you ran an older version of this file, a leftover 'tags_per_platform' row may still be

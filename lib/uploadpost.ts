@@ -84,6 +84,23 @@ export async function uploadStatus(requestId: string) {
   return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
 }
 
+export type PostMetrics = { views: number; likes: number } | { error: string };
+
+// One post's views/likes on one platform. Costs 1 of the account's 100-per-5-minutes requests
+// no matter how many fields come back - there's no cheaper "views only" call, so callers should
+// batch and cache (see lib/post-analytics.ts) rather than fetch straight from a page load.
+export async function getPostAnalytics(requestId: string, platform: Platform): Promise<PostMetrics> {
+  const url = `${BASE}/uploadposts/post-analytics/${encodeURIComponent(requestId)}?platform=${platform}`;
+  const res = await fetch(url, { headers: authHeaders(), cache: "no-store" });
+  const body = (await readBody(res)) as Record<string, unknown>;
+  if (!res.ok) return { error: typeof body === "object" && body?.message ? String(body.message) : `HTTP ${res.status}` };
+  const entry = (body?.platforms as Record<string, unknown>)?.[platform] as Record<string, unknown> | undefined;
+  if (!entry) return { error: "No analytics for this platform yet" };
+  if (entry.post_metrics_error) return { error: String(entry.post_metrics_error) };
+  const m = (entry.post_metrics ?? {}) as Record<string, unknown>;
+  return { views: Number(m.views ?? 0), likes: Number(m.likes ?? 0) };
+}
+
 // ---- Profiles (one profile = one set of accounts, one per platform) ----
 
 export type SocialAccount = {

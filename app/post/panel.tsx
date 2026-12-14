@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { PostStatus } from "@/lib/post-log";
 import type { RenderedVideo } from "@/lib/render-store";
 import { PLATFORMS, type Platform } from "@/lib/uploadpost";
-import { setActiveOfferAction } from "../actions";
+import { setActiveOfferAction, setActiveProductAction } from "../actions";
 import { Card, ConfirmDialog, Pill } from "../ui";
 import { PLATFORM_STYLE, PlatformLogo } from "../platform-logos";
 
@@ -33,6 +33,8 @@ async function readJson<T>(res: Response): Promise<T | { error: string }> {
 export function PostPanel({
   activeOffer,
   offers,
+  activeProduct,
+  products,
   totalSlots,
   accounts,
   videos,
@@ -41,6 +43,8 @@ export function PostPanel({
 }: {
   activeOffer: string;
   offers: string[];
+  activeProduct: string;
+  products: string[];
   totalSlots: number;
   accounts: number;
   videos: RenderedVideo[];
@@ -55,6 +59,7 @@ export function PostPanel({
 
   async function changeOffer(value: string) {
     setOffer(value);
+    setProduct(""); // the product list depends on the offer, so the pick is cleared server-side too
     setOfferBusy(true);
     setOfferMsg(null);
     try {
@@ -63,6 +68,23 @@ export function PostPanel({
       else router.refresh();
     } finally {
       setOfferBusy(false);
+    }
+  }
+
+  const [product, setProduct] = useState(activeProduct);
+  const [productBusy, setProductBusy] = useState(false);
+  const [productMsg, setProductMsg] = useState<string | null>(null);
+
+  async function changeProduct(value: string) {
+    setProduct(value);
+    setProductBusy(true);
+    setProductMsg(null);
+    try {
+      const r = await setActiveProductAction(value);
+      if (!r.ok) setProductMsg(r.error);
+      else router.refresh();
+    } finally {
+      setProductBusy(false);
     }
   }
 
@@ -180,8 +202,8 @@ export function PostPanel({
 
   return (
     <>
-      <Card title="Active offer">
-        <p className="mb-3 text-sm text-stone-500">Which Offers/&lt;name&gt; folder in Drive this page renders from.</p>
+      <Card title="Active offer & product">
+        <p className="mb-3 text-sm text-stone-500">Which Offers/&lt;name&gt;/Shopping/&lt;product&gt; folder in Drive this page renders from.</p>
         <div className="flex flex-wrap items-center gap-3">
           {offers.length > 0 ? (
             <select
@@ -208,13 +230,41 @@ export function PostPanel({
           )}
           {offerMsg && <span className="text-sm text-red-600">{offerMsg}</span>}
         </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {products.length > 0 ? (
+            <select
+              value={product}
+              disabled={productBusy || !offer}
+              onChange={(e) => changeProduct(e.target.value)}
+              className={`${field} w-full max-w-xs`}
+            >
+              <option value="">Pick a product...</option>
+              {products.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              value={product}
+              disabled={productBusy || !offer}
+              onChange={(e) => changeProduct(e.target.value)}
+              placeholder="e.g. iPad"
+              className={`${field} w-full max-w-xs`}
+            />
+          )}
+          {productMsg && <span className="text-sm text-red-600">{productMsg}</span>}
+        </div>
       </Card>
 
       <Card title="Render today's videos">
         <p className="mb-4 text-base text-stone-600">
-          Combines the Entry / Shopping / Checkout clips for <strong>{offer || "(no offer set)"}</strong> into
-          one video per post, with the day&apos;s hook burned in. Safe to press again - it only makes what&apos;s
-          still missing.
+          Combines the Entry / Shopping / Checkout (or Unboxing) clips for{" "}
+          <strong>{offer || "(no offer set)"}</strong> / <strong>{product || "(no product set)"}</strong> into one
+          video per post, with the day&apos;s hook burned in. Safe to press again - it only makes what&apos;s still
+          missing.
         </p>
         <label className="mb-4 flex items-center gap-2 text-sm font-medium text-stone-700">
           Videos to create
@@ -228,7 +278,7 @@ export function PostPanel({
           />
           <span className="text-stone-400">of {totalSlots}</span>
         </label>
-        <button onClick={createVideos} disabled={renderBusy || !offer} className={primary}>
+        <button onClick={createVideos} disabled={renderBusy || !offer || !product} className={primary}>
           {renderBusy ? "Rendering... this can take a minute" : `Create ${count === totalSlots ? "" : count + " "}video${count === 1 ? "" : "s"}`}
         </button>
         {renderMsg && <p className="mt-3 text-base text-stone-700">{renderMsg}</p>}
@@ -350,6 +400,9 @@ export function PostPanel({
                   <>
                     <video controls src={v.blob_url} className="w-full rounded-lg bg-black" style={{ aspectRatio: "9/16" }} />
                     <p className="mt-2 line-clamp-2 text-sm text-stone-600">{v.hook_text}</p>
+                    <p className="mt-1 text-xs text-stone-400">
+                      {v.product} · ends in {v.video_type === "unboxing" ? "Unboxing" : "Checkout"}
+                    </p>
                   </>
                 ) : (
                   <p className="flex aspect-[9/16] items-center justify-center rounded-lg bg-stone-100 text-sm text-stone-400">
