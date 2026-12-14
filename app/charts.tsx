@@ -24,18 +24,46 @@ export function StatTile({ label, value, sublabel }: { label: string; value: str
   );
 }
 
-// Hour field 1-24 -> a short clock label ("12a", "6a", "12p" ...), assuming hour N covers
-// (N-1):00 to N:00 New York time, same as the rest of this file's hour bucketing.
+// Hour field 1-24 -> a clock label ("12AM", "5PM", ...), assuming hour N covers (N-1):00 to
+// N:00 New York time, same as the rest of this file's hour bucketing.
 function clockLabel(hour: number): string {
   const h24 = (hour - 1) % 24;
-  const period = h24 < 12 ? "a" : "p";
+  const period = h24 < 12 ? "AM" : "PM";
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   return `${h12}${period}`;
 }
 
-// A single series earning its own graph (rather than a KPI number) - a line with a light area
-// wash, one hue, no legend needed. Every point carries its hour and value as a native title so
-// it's reachable without a custom tooltip layer, and the current hour is labelled directly.
+// Catmull-Rom -> cubic Bezier, so the line (and its area fill) reads as a curve instead of
+// straight hour-to-hour segments.
+function smoothPath(points: { x: number; y: number }[]): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
+  let d = `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i === 0 ? i : i - 1];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2 < points.length ? i + 2 : i + 1];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+// Up to 6 evenly-spaced indices (always including the first and last point) - enough clock
+// labels to orient without crowding a 600px-wide chart.
+function pickLabelIndices(count: number): number[] {
+  const n = Math.min(6, count);
+  if (n <= 1) return count > 0 ? [0] : [];
+  return Array.from({ length: n }, (_, i) => Math.round((i * (count - 1)) / (n - 1)));
+}
+
+// A single series earning its own graph (rather than a KPI number) - a curved line with a light
+// area wash, one hue, no legend needed. Every point carries its hour and value as a native title
+// so it's reachable without a custom tooltip layer, and the current hour is labelled directly.
 export function HourlyLineChart({
   points,
   valueFormatter,
@@ -52,11 +80,13 @@ export function HourlyLineChart({
   const max = Math.max(1, ...points.map((p) => p.value));
   const stepX = points.length > 1 ? (w - 2 * padX) / (points.length - 1) : 0;
   const xy = points.map((p, i) => ({ ...p, x: padX + i * stepX, y: h - padY - (p.value / max) * (h - 2 * padY) }));
-  const linePath = xy.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const linePath = smoothPath(xy);
   const last = xy[xy.length - 1];
   const areaPath = xy.length > 0 ? `${linePath} L${last.x.toFixed(1)},${h - padY} L${xy[0].x.toFixed(1)},${h - padY} Z` : "";
 
   if (points.length === 0) return <p className="text-sm text-stone-400">No hours have elapsed yet today.</p>;
+
+  const labelIndices = pickLabelIndices(xy.length);
 
   return (
     <div>
@@ -72,9 +102,9 @@ export function HourlyLineChart({
         {last && <circle cx={last.x} cy={last.y} r={3} className={`fill-current ${accentClassName}`} />}
       </svg>
       <div className="mt-1 flex justify-between text-xs text-stone-400">
-        <span>{clockLabel(xy[0].hour)}</span>
-        {xy.length > 2 && <span>{clockLabel(xy[Math.floor((xy.length - 1) / 2)].hour)}</span>}
-        {xy.length > 1 && <span>{clockLabel(last.hour)}</span>}
+        {labelIndices.map((i) => (
+          <span key={xy[i].hour}>{clockLabel(xy[i].hour)}</span>
+        ))}
       </div>
     </div>
   );

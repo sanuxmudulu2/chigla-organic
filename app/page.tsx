@@ -115,7 +115,7 @@ export default async function TodayPage() {
         </div>
       )}
 
-      <Card title="Clicks & conversions (Glitchy, today)">
+      <Card>
         {!glitchyConfigured() ? (
           <Notice>
             GLITCHY_TOKEN isn&apos;t set for this deployment. Add it as an environment variable in the Vercel project
