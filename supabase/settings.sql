@@ -7,7 +7,7 @@
 --
 -- Run once in Supabase: SQL Editor -> New query -> paste -> Run.
 
-create table public.settings (
+create table if not exists public.settings (
   key text primary key,                 -- e.g. 'session_times'
   value jsonb not null,                 -- the setting's value, stored as JSON
   updated_at timestamptz not null default now()
