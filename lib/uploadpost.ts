@@ -94,6 +94,24 @@ export async function uploadStatus(requestId: string) {
   return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
 }
 
+// One platform's entry from an upload-status response's `results` array. TikTok only releases
+// its real post_id/post_url once moderation finishes - can take hours - so these start out
+// missing even on an otherwise-successful post; call uploadStatus again later to pick them up.
+export type UploadStatusResult = {
+  platform: string;
+  success?: boolean;
+  post_url?: string | null;
+  platform_post_id?: string | null;
+  fallback_to_inbox?: boolean;
+  post_id_resolved_late?: boolean;
+};
+
+export function extractPlatformResult(body: unknown, platform: Platform): UploadStatusResult | undefined {
+  const results = (body as Record<string, unknown> | null)?.results;
+  if (!Array.isArray(results)) return undefined;
+  return results.find((r): r is UploadStatusResult => (r as Record<string, unknown>)?.platform === platform);
+}
+
 export type PostMetrics = { views: number; likes: number } | { error: string };
 
 // One post's views/likes on one platform. Costs 1 of the account's 100-per-5-minutes requests

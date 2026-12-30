@@ -8,16 +8,17 @@ import {
   addCaption,
   addHashtag,
   addHooksBulk,
-  deleteAllHooks,
   deleteCaption,
   deleteHashtag,
   deleteHook,
+  deleteHooks,
   setCaptionActive,
   listProfileDetails,
   setFacebookPageId,
   setHashtagActive,
   setHookActive,
   setProfileSlot,
+  updateHookText,
   type HashtagCategory,
 } from "@/lib/content";
 
@@ -121,9 +122,19 @@ export async function deleteHookAction(id: number): Promise<Result> {
   return run(() => deleteHook(id));
 }
 
-// Clears every hook at once, for starting the next day's batch from scratch.
-export async function clearHooksAction(): Promise<Result> {
-  return run(() => deleteAllHooks());
+// Deletes any number of hooks at once - the Text page's multi-select "Delete n" button.
+export async function deleteHooksAction(ids: number[]): Promise<Result> {
+  const clean = ids.filter(isId);
+  if (clean.length === 0) return { ok: false, error: "No hooks selected." };
+  return run(() => deleteHooks(clean));
+}
+
+export async function updateHookTextAction(id: number, text: string): Promise<Result> {
+  if (!isId(id)) return { ok: false, error: "Unknown hook." };
+  const t = text.trim();
+  if (t.length < 1) return { ok: false, error: "Write a hook first." };
+  if (t.length > 200) return { ok: false, error: "Each hook must be at most 200 characters." };
+  return run(() => updateHookText(id, t));
 }
 
 // ---- Profile details ----

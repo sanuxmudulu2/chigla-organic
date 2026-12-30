@@ -39,11 +39,12 @@ export const addHooksBulk = (lines: string[]) => insert("hooks", lines.map((text
 
 export const setHookActive = (id: number, active: boolean) => update("hooks", `id=eq.${id}`, { active });
 
+export const updateHookText = (id: number, text: string) => update("hooks", `id=eq.${id}`, { text });
+
 export const deleteHook = (id: number) => remove("hooks", `id=eq.${id}`);
 
-// Clears every hook at once - for starting a fresh day's batch instead of deleting old ones
-// one by one. "id=gt.0" matches every row (ids are a positive identity column).
-export const deleteAllHooks = () => remove("hooks", "id=gt.0");
+// Deletes any number of hooks at once - the Text page's multi-select "Delete n" button.
+export const deleteHooks = (ids: number[]) => remove("hooks", `id=in.(${ids.join(",")})`);
 
 // ---- Profile details ----
 export const listProfileDetails = () =>

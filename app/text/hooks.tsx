@@ -1,21 +1,27 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Hook } from "@/lib/content";
-import { addHooksBulkAction, clearHooksAction, deleteHookAction, setHookActiveAction } from "../actions";
-import { Card, ConfirmDialog, Toggle } from "../ui";
+import { addHooksBulkAction, deleteHooksAction, updateHookTextAction } from "../actions";
+import { Card, ConfirmDialog } from "../ui";
+import { ICONS } from "../icons";
 
 const field = "w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-base outline-none focus:border-indigo-500";
-const secondary = "rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50";
+const danger = "rounded-full border border-red-300 px-4 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:hover:bg-transparent dark:border-red-900 dark:hover:bg-red-950/30";
 
 export function HooksCard({ hooks }: { hooks: Hook[] }) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const [toDelete, setToDelete] = useState<Hook | null>(null);
-  const [clearOpen, setClearOpen] = useState(false);
+
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editText, setEditText] = useState("");
 
   function run(work: () => Promise<{ ok: boolean; error?: string }>, onOk?: () => void) {
     setError(null);
@@ -29,23 +35,57 @@ export function HooksCard({ hooks }: { hooks: Hook[] }) {
     });
   }
 
+  // Single click (after a short wait, so a second click can still arrive) toggles just that one
+  // hook. A double-click on any selector instead selects everything, or - if everything's already
+  // selected - clears the selection; see selectAllOrNone.
+  function clickSelector(id: number) {
+    if (clickTimer.current) clearTimeout(clickTimer.current);
+    clickTimer.current = setTimeout(() => {
+      setSelected((cur) => {
+        const next = new Set(cur);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      clickTimer.current = null;
+    }, 250);
+  }
+
+  function doubleClickSelector() {
+    if (clickTimer.current) {
+      clearTimeout(clickTimer.current);
+      clickTimer.current = null;
+    }
+    setSelected((cur) => (cur.size === hooks.length && hooks.length > 0 ? new Set() : new Set(hooks.map((h) => h.id))));
+  }
+
+  function startEdit(h: Hook) {
+    setEditingId(h.id);
+    setEditText(h.text);
+  }
+
+  function saveEdit() {
+    if (editingId === null) return;
+    const id = editingId;
+    run(() => updateHookTextAction(id, editText), () => setEditingId(null));
+  }
+
   const lineCount = text.split("\n").filter((l) => l.trim()).length;
 
   return (
     <Card
-      title={`Hooks · ${hooks.filter((h) => h.active).length} on`}
+      title={`Hooks · ${hooks.length}`}
       className="lg:col-span-2"
       action={
-        hooks.length > 0 && (
-          <button onClick={() => setClearOpen(true)} disabled={pending} className={secondary}>
-            Clear all
-          </button>
-        )
+        <button onClick={() => setDeleteOpen(true)} disabled={pending || selected.size === 0} className={danger}>
+          Delete {selected.size}
+        </button>
       }
     >
       <p className="mb-3 text-sm text-stone-500">
         The text burned onto each combined video. Paste a day&apos;s batch at once, one per line - posts cycle
-        through all the ones that are on. Use Clear all to wipe the list clean before pasting tomorrow&apos;s.
+        through all of them. Click a hook&apos;s selector to pick it for deletion; double-click any selector to
+        select (or deselect) all of them at once.
       </p>
       <div className="space-y-3">
         <textarea
@@ -74,42 +114,75 @@ export function HooksCard({ hooks }: { hooks: Hook[] }) {
             key={h.id}
             className="flex items-start gap-3 rounded-xl border border-stone-200 px-3 py-2.5 transition hover:border-stone-300 dark:border-stone-800 dark:hover:border-stone-700"
           >
+            <button
+              type="button"
+              onClick={() => clickSelector(h.id)}
+              onDoubleClick={doubleClickSelector}
+              aria-label={selected.has(h.id) ? "Deselect hook" : "Select hook"}
+              aria-pressed={selected.has(h.id)}
+              className={`mt-1 h-4 w-4 shrink-0 rounded-full border-2 transition ${
+                selected.has(h.id) ? "border-indigo-600 bg-indigo-600" : "border-stone-300 dark:border-stone-600"
+              }`}
+            />
             <span className="mt-0.5 shrink-0 text-xs font-semibold tabular-nums text-stone-400">{i + 1}</span>
-            <p className={`min-w-0 flex-1 whitespace-pre-wrap text-sm ${h.active ? "text-stone-900 dark:text-stone-100" : "text-stone-400 line-through"}`}>
-              {h.text}
-            </p>
-            <div className="flex shrink-0 items-center gap-2">
-              <Toggle checked={h.active} disabled={pending} onChange={(v) => run(() => setHookActiveAction(h.id, v))} />
-              <button
-                disabled={pending}
-                onClick={() => setToDelete(h)}
-                className="rounded-full px-2 py-1 text-sm text-stone-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                aria-label="Delete hook"
-              >
-                ✕
-              </button>
-            </div>
+            {editingId === h.id ? (
+              <div className="min-w-0 flex-1 space-y-2">
+                <textarea
+                  value={editText}
+                  onChange={(e) => setEditText(e.target.value)}
+                  rows={2}
+                  autoFocus
+                  className={`${field} text-sm`}
+                />
+                <div className="flex gap-2">
+                  <button
+                    disabled={pending || !editText.trim()}
+                    onClick={saveEdit}
+                    className="rounded-full bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                  >
+                    Save
+                  </button>
+                  <button
+                    disabled={pending}
+                    onClick={() => setEditingId(null)}
+                    className="rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="min-w-0 flex-1 whitespace-pre-wrap text-sm text-stone-900 dark:text-stone-100">{h.text}</p>
+                <button
+                  disabled={pending}
+                  onClick={() => startEdit(h)}
+                  aria-label="Edit hook"
+                  className="shrink-0 rounded-full p-1 text-stone-400 transition hover:bg-stone-100 hover:text-indigo-600 disabled:opacity-50"
+                >
+                  {ICONS.pencil}
+                </button>
+              </>
+            )}
           </li>
         ))}
         {hooks.length === 0 && <li className="py-3 text-base text-stone-500">No hooks yet.</li>}
       </ul>
 
       <ConfirmDialog
-        open={toDelete !== null}
-        title="Delete this hook?"
-        body={toDelete?.text}
+        open={deleteOpen}
+        title={`Delete ${selected.size} hook${selected.size === 1 ? "" : "s"}?`}
         busy={pending}
-        onCancel={() => setToDelete(null)}
-        onConfirm={() => toDelete && run(() => deleteHookAction(toDelete.id), () => setToDelete(null))}
-      />
-      <ConfirmDialog
-        open={clearOpen}
-        title={`Delete all ${hooks.length} hooks?`}
-        body="This clears the whole list, ready for a fresh day's batch."
-        confirmLabel="Clear all"
-        busy={pending}
-        onCancel={() => setClearOpen(false)}
-        onConfirm={() => run(() => clearHooksAction(), () => setClearOpen(false))}
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={() =>
+          run(
+            () => deleteHooksAction([...selected]),
+            () => {
+              setSelected(new Set());
+              setDeleteOpen(false);
+            },
+          )
+        }
       />
     </Card>
   );

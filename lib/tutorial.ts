@@ -2,15 +2,21 @@
 // Clips/Tutorial/<offer> - either a photo or a video, whichever that offer's folder holds.
 // Viewers land here from "check my pinned post" in a normal post's caption, so there's always
 // meant to be exactly one live per account - this file tracks that one post per account+platform
-// and reposts it when it looks like it got taken down.
-//
-// Pinning itself has no API on any of these platforms - posting is automatic, pinning the result
-// in-app is a one-off manual step per account (only needed again if the account's tutorial post
-// changes, which is rare).
+// and flags it when it looks like it got taken down, so you can go pin/privatize/replace it by
+// hand. Pinning, privatizing an old post, and deleting are all manual, in-app steps on every one
+// of these platforms - none of it is exposed through any API (TikTok's own, or Upload-Post's).
 import { put } from "@vercel/blob";
 import { listProfileDetails } from "./content.ts";
 import { downloadFile, listOfferTutorialMedia } from "./drive.ts";
-import { getPostAnalytics, uploadPhotoByUrl, uploadVideoByUrl, type Platform } from "./uploadpost.ts";
+import { sumViewsByProfilePlatform } from "./post-analytics.ts";
+import {
+  extractPlatformResult,
+  getPostAnalytics,
+  uploadPhotoByUrl,
+  uploadStatus,
+  uploadVideoByUrl,
+  type Platform,
+} from "./uploadpost.ts";
 import { remove, select, upsert } from "./db.ts";
 
 // YouTube has no equivalent of a pinned single-image post - it's a video platform, and its
@@ -31,22 +37,33 @@ export type TutorialPost = {
   media_name: string;
   media_kind: "image" | "video";
   upload_request_id: string | null;
+  post_url: string | null;
+  platform_post_id: string | null;
+  post_id_resolved_late: boolean;
   status: TutorialStatus;
   posted_at: string | null;
   last_checked_at: string | null;
   flagged_at: string | null;
   replaced_count: number;
+  last_views: number | null;
+  last_likes: number | null;
+  views_baseline: number;
+  tutorial_views_baseline: number | null;
   error: string | null;
 };
 
 const FIELDS =
-  "username,platform,offer,media_id,media_name,media_kind,upload_request_id,status,posted_at,last_checked_at,flagged_at,replaced_count,error";
+  "username,platform,offer,media_id,media_name,media_kind,upload_request_id,post_url,platform_post_id," +
+  "post_id_resolved_late,status,posted_at,last_checked_at,flagged_at,replaced_count,last_views,last_likes," +
+  "views_baseline,tutorial_views_baseline,error";
 
 export const listTutorialPosts = () => select<TutorialPost>("tutorial_posts", `select=${FIELDS}`);
 
 // Posts a fresh tutorial photo or video (random pick from the offer's Tutorial folder, excluding
-// the one currently live for this account+platform if any) and records the result. Facebook
-// needs that profile's Page ID, already on file from the Accounts page.
+// the one currently live for this account+platform if any) and records the result - overwriting
+// whatever was tracked before for this (username, platform), so the new post becomes "the"
+// tutorial and the old one is simply no longer tracked (you privatize/delete the old one by hand;
+// see the module comment for why that can't be automated).
 export async function postTutorial(
   username: string,
   platform: Platform,
@@ -84,19 +101,26 @@ export async function postTutorial(
     media_name: file.name,
     media_kind: media.kind,
     upload_request_id: null,
+    post_url: null,
+    platform_post_id: null,
+    post_id_resolved_late: false,
     status: "pending",
     posted_at: null,
     last_checked_at: null,
     flagged_at: null,
-    replaced_count: current[0]?.replaced_count ?? 0,
+    replaced_count: current[0] ? current[0].replaced_count + 1 : 0,
+    last_views: null,
+    last_likes: null,
+    views_baseline: 0,
+    tutorial_views_baseline: null,
     error: null,
   };
 
   try {
     const r =
       media.kind === "video"
-        ? await uploadVideoByUrl({ user: username, platforms: [platform], title: caption, facebookPageId, async: true, videoUrl: url })
-        : await uploadPhotoByUrl({ user: username, platforms: [platform], title: caption, facebookPageId, async: true, imageUrl: url });
+        ? await uploadVideoByUrl({ user: username, platforms: [platform], title: caption, facebookPageId, tiktokPrivacy: "PUBLIC_TO_EVERYONE", async: true, videoUrl: url })
+        : await uploadPhotoByUrl({ user: username, platforms: [platform], title: caption, facebookPageId, tiktokPrivacy: "PUBLIC_TO_EVERYONE", async: true, imageUrl: url });
     const row: TutorialPost = {
       ...base,
       upload_request_id: (r.body as Record<string, unknown>)?.request_id as string | undefined ?? null,
@@ -116,43 +140,111 @@ export async function postTutorial(
 export const deleteTutorialPost = (username: string, platform: Platform) =>
   remove("tutorial_posts", `username=eq.${encodeURIComponent(username)}&platform=eq.${platform}`);
 
-// Rechecks a few of the oldest-checked, currently-"success" tutorial posts by re-fetching their
-// post-analytics. A call that used to succeed and now errors is the best signal available that
-// the post was taken down - no platform exposes a real "still visible?" flag, and this isn't
-// confirmed to behave the same way on all four platforms, so treat a flag as "probably removed,
-// worth a look" rather than certain. When one flips, a replacement is posted immediately (to the
-// same offer) since that's the chosen behaviour - the account briefly has no tutorial live in
-// between, same as it would if you noticed and reposted by hand.
-export async function checkTutorialFlags(limit = 5): Promise<{ checked: number; flagged: number }> {
+// Fills in each tutorial post's real platform post_id/post_url once the platform has released it
+// (TikTok in particular can take hours - see lib/uploadpost.ts). Safe to call repeatedly: rows
+// that already resolved are skipped.
+export async function refreshTutorialLinks(limit = 5): Promise<{ checked: number; resolved: number }> {
+  const rows = (await listTutorialPosts()).filter((r) => r.status === "success" && r.upload_request_id && !r.post_url).slice(0, limit);
+  let resolved = 0;
+  for (const row of rows) {
+    const { ok, body } = await uploadStatus(row.upload_request_id!);
+    if (!ok) continue;
+    const result = extractPlatformResult(body, row.platform);
+    if (!result?.post_url && !result?.platform_post_id) continue;
+    await upsert(
+      "tutorial_posts",
+      {
+        username: row.username,
+        platform: row.platform,
+        post_url: result.post_url ?? null,
+        platform_post_id: result.platform_post_id ?? null,
+        post_id_resolved_late: Boolean(result.post_id_resolved_late),
+      },
+      "username,platform",
+    );
+    resolved++;
+  }
+  return { checked: rows.length, resolved };
+}
+
+// Two independent signals, either of which marks a tutorial post "flagged" (probably taken down -
+// no platform exposes a real "is this still visible?" flag, so both are best-effort heuristics,
+// not certainties):
+//
+// A) A post-analytics call that used to succeed and now errors - the most direct signal there is.
+// B) The account's total views across its regular posts have grown by `viewsPerCheck` (default
+//    500) since the last check, but the tutorial post itself gained zero views in that time. The
+//    idea: a steady trickle of profile visits should produce at least an occasional tutorial view
+//    if the tutorial is actually visible; total silence despite real traffic elsewhere suggests
+//    it isn't. Both signals are checked from the same single analytics call per row (not two),
+//    so this doesn't cost any extra API requests over the old version.
+//
+// Flagging no longer auto-reposts a replacement (neither pinning nor privatizing the old post can
+// be done through any API - see the module comment) - it just marks the row so you can go handle
+// it by hand, then press Post again for that account to track the replacement.
+export async function checkTutorialFlags(limit = 5, viewsPerCheck = 500): Promise<{ checked: number; flagged: number }> {
   const rows = (await listTutorialPosts())
     .filter((r) => r.status === "success" && r.upload_request_id)
     .sort((a, b) => Date.parse(a.last_checked_at ?? "1970-01-01") - Date.parse(b.last_checked_at ?? "1970-01-01"))
     .slice(0, limit);
+  if (rows.length === 0) return { checked: 0, flagged: 0 };
+
+  const sinceDate = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const totalsByKey = await sumViewsByProfilePlatform(sinceDate);
 
   let flagged = 0;
   for (const row of rows) {
     const result = await getPostAnalytics(row.upload_request_id!, row.platform);
     const now = new Date().toISOString();
-    if (!("error" in result)) {
+
+    if ("error" in result) {
+      flagged++;
+      await upsert(
+        "tutorial_posts",
+        { username: row.username, platform: row.platform, status: "flagged", flagged_at: now, last_checked_at: now, error: result.error },
+        "username,platform",
+      );
+      continue;
+    }
+
+    await upsert(
+      "tutorial_posts",
+      { username: row.username, platform: row.platform, last_views: result.views, last_likes: result.likes },
+      "username,platform",
+    );
+
+    const totalViews = totalsByKey.get(`${row.username}|${row.platform}`) ?? 0;
+    if (row.tutorial_views_baseline === null) {
+      // First time this row's been checked under the new heuristic - just establish a starting
+      // point, nothing to compare against yet.
+      await upsert(
+        "tutorial_posts",
+        { username: row.username, platform: row.platform, views_baseline: totalViews, tutorial_views_baseline: result.views, last_checked_at: now },
+        "username,platform",
+      );
+      continue;
+    }
+
+    const deltaTotal = totalViews - row.views_baseline;
+    if (deltaTotal < viewsPerCheck) {
       await upsert("tutorial_posts", { username: row.username, platform: row.platform, last_checked_at: now }, "username,platform");
       continue;
     }
-    flagged++;
-    await upsert(
-      "tutorial_posts",
-      { username: row.username, platform: row.platform, status: "flagged", flagged_at: now, last_checked_at: now, error: result.error },
-      "username,platform",
-    );
-    try {
-      const replacement = await postTutorial(row.username, row.platform, row.offer);
+
+    const deltaTutorial = result.views - row.tutorial_views_baseline;
+    if (deltaTutorial < 1) {
+      flagged++;
       await upsert(
         "tutorial_posts",
-        { username: row.username, platform: row.platform, replaced_count: row.replaced_count + 1, status: replacement.status },
+        { username: row.username, platform: row.platform, status: "flagged", flagged_at: now, last_checked_at: now },
         "username,platform",
       );
-    } catch {
-      // The flag + the bumped replaced_count below are skipped; status stays "flagged" so it's
-      // obvious from the Post page that a repost is still needed by hand.
+    } else {
+      await upsert(
+        "tutorial_posts",
+        { username: row.username, platform: row.platform, views_baseline: totalViews, tutorial_views_baseline: result.views, last_checked_at: now },
+        "username,platform",
+      );
     }
   }
   return { checked: rows.length, flagged };

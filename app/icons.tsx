@@ -41,6 +41,12 @@ export const ICONS = {
       <path d="m7 9.8 2-3.5M12 8.8l2-3.5M17 7.8l2-3.5" />
     </svg>
   ),
+  pencil: (
+    <svg {...base}>
+      <path d="m16.5 3.5 4 4L7 21l-4.5 1L3.5 17.5Z" />
+      <path d="m14.5 5.5 4 4" />
+    </svg>
+  ),
 };
 
 export function Sparkle({ className = "h-5 w-5" }: { className?: string }) {

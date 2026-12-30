@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 
 const INTERVAL_MS = 120_000;
 
-// Invisible. Nudges a few tutorial posts' flag-check forward while someone has the Post page
-// open, auto-reposting any that look taken down, then refreshes so the new status shows up -
-// same reason as app/analytics-refresher.tsx: no frequent cron on this project's Vercel plan.
+// Invisible. Nudges a few tutorial posts' flag-check (and real post-link lookup) forward while
+// someone has this page open, then refreshes so any status change shows up - same reason as
+// app/analytics-refresher.tsx: no frequent cron on this project's Vercel plan.
 export function TutorialRefresher() {
   const router = useRouter();
 

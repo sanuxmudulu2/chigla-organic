@@ -5,12 +5,15 @@ import { getPostStatuses } from "@/lib/post-log";
 import { listRenderedVideosSince } from "@/lib/render-store";
 import { getGlitchyToday, glitchyConfigured, type GlitchyToday } from "@/lib/glitchy";
 import { listPostAnalytics, listPostAnalyticsSince, tierFor, type PostAnalyticsRow } from "@/lib/post-analytics";
+import { getTutorialSectionData } from "@/lib/tutorial-data";
 import { PLATFORMS } from "@/lib/uploadpost";
 import { Notice, Card } from "./ui";
 import { DaySessions } from "./sessions";
 import { AnalyticsRefresher } from "./analytics-refresher";
 import { PLATFORM_BAR, RankedBars, StatTile, HourlyLineChart, formatCompact, formatMoney } from "./charts";
 import { PlatformLogo, type PlatformKey } from "./platform-logos";
+import { TutorialSection } from "./tutorial-section";
+import { TutorialRefresher } from "./post/tutorial-refresher";
 import { ViralWatch, type ViralRow } from "./viral-watch";
 
 const PLATFORM_NAME: Record<PlatformKey, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
@@ -96,16 +99,20 @@ export default async function TodayPage() {
     .filter((r): r is ViralRow => r !== null)
     .sort((a, b) => b.tier - a.tier || b.views - a.views);
 
+  const tutorialData = await getTutorialSectionData();
+
   const notices = [
     dbError && `Database: ${dbError}`,
     logError && `Post log: ${logError}`,
     analyticsError && `Video views: ${analyticsError}`,
     glitchyError && `Glitchy: ${glitchyError}`,
+    tutorialData.accountsError && `Can't load accounts from Upload-Post: ${tutorialData.accountsError}`,
   ].filter(Boolean);
 
   return (
     <>
       <AnalyticsRefresher />
+      {dbReady() && <TutorialRefresher />}
 
       {notices.length > 0 && (
         <div className="space-y-1 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
@@ -160,6 +167,8 @@ export default async function TodayPage() {
       </Card>
 
       {dbReady() && <ViralWatch rows={viralRows} />}
+
+      <TutorialSection offer={tutorialData.offer} media={tutorialData.media} accounts={tutorialData.accounts} posts={tutorialData.posts} />
 
       <details className="lift group rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-900">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-6 py-4 text-sm font-semibold uppercase tracking-wide text-stone-500">

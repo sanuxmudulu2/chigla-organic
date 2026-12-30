@@ -99,6 +99,23 @@ export async function refreshStalePostAnalytics(
   return { checked: stale.length, updated };
 }
 
+// Total views across every regular post for each (profile, platform) since `sinceDate` - used by
+// the tutorial-flag heuristic in lib/tutorial.ts. A rolling window rather than a true lifetime
+// total (bounded query size), but wide enough (30 days is the caller's usual choice) to cross the
+// view threshold comfortably for any account posting on a normal schedule.
+export async function sumViewsByProfilePlatform(sinceDate: string): Promise<Map<string, number>> {
+  const rows = await select<{ profile: string; platform: Platform; views: number }>(
+    "post_analytics",
+    `post_date=gte.${sinceDate}&select=profile,platform,views`,
+  );
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const key = `${r.profile}|${r.platform}`;
+    out.set(key, (out.get(key) ?? 0) + r.views);
+  }
+  return out;
+}
+
 // Highest tier (0 = below Trending) a view count reaches against [trending, potentialViral, viral].
 export function tierFor(views: number, thresholds: [number, number, number]): 0 | 1 | 2 | 3 {
   if (views >= thresholds[2]) return 3;
