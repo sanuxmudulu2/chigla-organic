@@ -16,8 +16,14 @@ const secondary = "rounded-full border border-stone-300 bg-white px-4 py-2 text-
 const field = "rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-base outline-none focus:border-indigo-500";
 
 // One Upload-Post profile, as far as the Post page needs to know: which slot (if any) it holds
-// in the daily rotation, and which platforms it's actually connected on right now.
-export type PostAccount = { profile: string; slot: number | null; platforms: Record<Platform, boolean> };
+// in the daily rotation, which platforms it's actually connected on right now, and each
+// platform's real handle (shown instead of the internal profile name - that's not recognizable).
+export type PostAccount = {
+  profile: string;
+  slot: number | null;
+  platforms: Record<Platform, boolean>;
+  usernames: Partial<Record<Platform, string>>;
+};
 
 type RenderResponse = { created: number; alreadyDone: number; errors: string[] } | { error: string };
 type SendResponse =
@@ -334,7 +340,7 @@ export function PostPanel({
                         const acc = byPlatform[p].find((a) => a.slot === slot);
                         return (
                           <td key={p} className="px-4 py-2 text-stone-600">
-                            {acc ? acc.profile : <span className="text-stone-300">—</span>}
+                            {acc ? acc.usernames[p] || acc.profile : <span className="text-stone-300">—</span>}
                           </td>
                         );
                       })}
@@ -364,7 +370,7 @@ export function PostPanel({
                               on ? "border-indigo-600 bg-indigo-600 text-white" : "border-stone-300 bg-white text-stone-600"
                             }`}
                           >
-                            {a.profile}
+                            {a.usernames[p] || a.profile}
                             {a.slot && <span className="ml-1 opacity-70">· slot {a.slot}</span>}
                           </button>
                         );

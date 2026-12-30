@@ -8,8 +8,10 @@ import type { Platform } from "@/lib/uploadpost";
 import { Card } from "./ui";
 import { PLATFORM_STYLE, PlatformLogo } from "./platform-logos";
 
-// YouTube has no pinned-single-post equivalent - see lib/tutorial.ts for why.
+// YouTube has no pinned-single-post equivalent - see lib/tutorial.ts for why. Shown as a column
+// anyway (always a dash) so the table lines up with the rest of the dashboard's platform tables.
 const TUTORIAL_PLATFORMS: Platform[] = ["tiktok", "instagram", "facebook"];
+const DISPLAY_PLATFORMS: Platform[] = ["tiktok", "instagram", "facebook", "youtube"];
 const LABEL: Record<Platform, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
 
 const STATUS: Record<TutorialPost["status"] | "none", { text: string; cls: string }> = {
@@ -140,12 +142,11 @@ export function TutorialSection({
         <p className="text-sm text-stone-500">No accounts have a slot number yet - assign one on the Accounts page first.</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-stone-200">
-          <table className="w-full min-w-[640px] text-left text-sm">
+          <table className="w-full min-w-[560px] text-left text-sm">
             <thead>
               <tr className="border-b border-stone-200 text-stone-500">
                 <th className="px-4 py-3 font-semibold">Slot</th>
-                <th className="px-4 py-3 font-semibold">Account</th>
-                {TUTORIAL_PLATFORMS.map((p) => (
+                {DISPLAY_PLATFORMS.map((p) => (
                   <th key={p} className="px-4 py-3 font-semibold">
                     <span className="inline-flex items-center gap-1.5">
                       <PlatformLogo platform={p} /> {LABEL[p]}
@@ -158,8 +159,13 @@ export function TutorialSection({
               {slotted.map((a) => (
                 <tr key={a.profile} className="border-b border-stone-200 last:border-0">
                   <td className="px-4 py-3 font-medium text-stone-700">{a.slot}</td>
-                  <td className="px-4 py-3 text-stone-900">{a.profile}</td>
-                  {TUTORIAL_PLATFORMS.map((p) => {
+                  {DISPLAY_PLATFORMS.map((p) => {
+                    if (!TUTORIAL_PLATFORMS.includes(p))
+                      return (
+                        <td key={p} className="px-4 py-3 text-stone-300" title="No pinned-post API on this platform">
+                          —
+                        </td>
+                      );
                     if (!a.platforms[p]) return <td key={p} className="px-4 py-3 text-stone-300">—</td>;
                     const row = byKey.get(cellKey(a.profile, p));
                     const status = STATUS[row?.status ?? "none"];

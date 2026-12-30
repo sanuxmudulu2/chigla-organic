@@ -7,7 +7,12 @@ import { getSettings } from "./settings.ts";
 import { listTutorialPosts, type TutorialPost } from "./tutorial.ts";
 import { listProfiles, PLATFORMS, type Platform } from "./uploadpost.ts";
 
-export type TutorialAccount = { profile: string; slot: number | null; platforms: Record<Platform, boolean> };
+export type TutorialAccount = {
+  profile: string;
+  slot: number | null;
+  platforms: Record<Platform, boolean>;
+  usernames: Partial<Record<Platform, string>>; // that platform's real handle, for display - the profile name itself isn't useful on screen
+};
 
 export type TutorialSectionData = {
   offer: string;
@@ -50,6 +55,12 @@ export async function getTutorialSectionData(): Promise<TutorialSectionData> {
       platforms: Object.fromEntries(
         PLATFORMS.map((platform) => [platform, Boolean(p.social_accounts?.[platform] && !p.social_accounts[platform]?.reauth_required)]),
       ) as Record<Platform, boolean>,
+      usernames: Object.fromEntries(
+        PLATFORMS.map((platform) => {
+          const acc = p.social_accounts?.[platform];
+          return [platform, acc ? acc.handle || acc.username || "" : ""];
+        }).filter(([, username]) => username),
+      ) as Partial<Record<Platform, string>>,
     }));
   } catch (e) {
     accountsError = (e as Error).message;
