@@ -121,10 +121,14 @@ async function clipsSubFolders(): Promise<{ id: string; name: string }[]> {
 // The offer names available (the Clips folder's immediate sub-folders, minus "Tutorial").
 export async function listOfferNames(): Promise<string[]> {
   const folders = await clipsSubFolders();
-  return folders
-    .filter((f) => f.name.trim().toLowerCase() !== "tutorial")
-    .map((f) => f.name)
-    .sort((a, b) => natural(a, b));
+  const tutorialRoot = folders.find((f) => f.name.trim().toLowerCase() === "tutorial");
+  const tutorialOffers = tutorialRoot
+    ? await list(`'${tutorialRoot.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`)
+    : [];
+  const names = new Set(
+    [...folders, ...tutorialOffers].map((f) => f.name.trim()).filter((name) => name.toLowerCase() !== "tutorial"),
+  );
+  return [...names].sort((a, b) => natural(a, b));
 }
 
 // The clips ready to post for one offer - whatever videos sit directly in Clips/<offer>, in no
