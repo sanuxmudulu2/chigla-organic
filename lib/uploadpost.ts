@@ -67,11 +67,13 @@ export async function uploadVideo(i: PostInput, video: Blob, filename: string) {
 
 // Same as uploadVideo, but Upload-Post fetches the video itself from a URL instead of us
 // uploading the bytes - used by the Create page, since the render step already put the finished
-// video somewhere public (Vercel Blob). Not yet confirmed against Upload-Post end to end.
+// video somewhere public (Vercel Blob). The field is just "video" either way - Upload-Post
+// accepts a file or a URL string under the same key, there's no separate "video_url" field
+// (confirmed against their docs after a real post returned "Video file or video url is required").
 export async function uploadVideoByUrl(i: PostInput & { videoUrl: string }) {
   const form = new FormData();
   for (const [k, v] of buildFields(i)) form.append(k, v);
-  form.append("video_url", i.videoUrl);
+  form.append("video", i.videoUrl);
   const res = await fetch(`${BASE}/upload`, { method: "POST", headers: authHeaders(), body: form });
   return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
 }
