@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { DEFAULT_SCHEDULE } from "@/lib/config";
 import type { Settings } from "@/lib/settings";
 import { PLATFORMS } from "@/lib/uploadpost";
 import { saveSettingsAction } from "../actions";
@@ -12,17 +11,6 @@ import { PlatformLogo } from "../platform-logos";
 const field = "rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-base outline-none focus:border-indigo-500";
 const PLATFORM_NAME = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" } as const;
 const TIER_LABEL = ["Trending", "Potential viral", "Viral"];
-const TIKTOK = [
-  ["SELF_ONLY", "Only me (test)"],
-  ["PUBLIC_TO_EVERYONE", "Public"],
-  ["MUTUAL_FOLLOW_FRIENDS", "Friends"],
-  ["FOLLOWER_OF_CREATOR", "Followers"],
-];
-const YOUTUBE = [
-  ["private", "Private"],
-  ["unlisted", "Unlisted"],
-  ["public", "Public"],
-];
 
 export function SettingsForm({ initial }: { initial: Settings }) {
   const router = useRouter();
@@ -30,8 +18,6 @@ export function SettingsForm({ initial }: { initial: Settings }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-
-  const totalSlots = DEFAULT_SCHEDULE.accounts * s.sessionTimes.length;
 
   function save() {
     setError(null);
@@ -94,26 +80,6 @@ export function SettingsForm({ initial }: { initial: Settings }) {
         </label>
       </Card>
 
-      <Card title="Video mix">
-        <label className="flex flex-wrap items-center gap-3 text-base text-stone-700">
-          Videos ending in Unboxing
-          <input
-            type="number"
-            min={0}
-            max={totalSlots}
-            value={s.unboxingCount}
-            onChange={(e) =>
-              setS({ ...s, unboxingCount: Math.max(0, Math.min(totalSlots, Number(e.target.value) || 0)) })
-            }
-            className={`${field} w-24`}
-          />
-          <span className="text-stone-400">of {totalSlots} (the rest end in Checkout)</span>
-        </label>
-        <p className="mt-2 text-sm text-stone-500">
-          Only used for a product that actually has Unboxing clips - otherwise every video ends in Checkout.
-        </p>
-      </Card>
-
       <Card title="Viral watch thresholds">
         <p className="mb-4 text-sm text-stone-500">
           View counts the Home page&apos;s viral watch table uses to tier a post, per platform. Raise a platform&apos;s numbers if
@@ -153,31 +119,6 @@ export function SettingsForm({ initial }: { initial: Settings }) {
           <span className="text-base text-stone-800">Posting is {s.postingEnabled ? "on" : "off"}</span>
         </div>
         <p className="mt-2 text-sm text-stone-500">Turn this off to stop every post without changing the schedule.</p>
-      </Card>
-
-      <Card title="Privacy for new posts">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-2 text-sm text-stone-600">
-            TikTok
-            <select value={s.tiktokPrivacy} onChange={(e) => setS({ ...s, tiktokPrivacy: e.target.value })} className={`${field} block w-full`}>
-              {TIKTOK.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-2 text-sm text-stone-600">
-            YouTube
-            <select value={s.youtubePrivacy} onChange={(e) => setS({ ...s, youtubePrivacy: e.target.value })} className={`${field} block w-full`}>
-              {YOUTUBE.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
       </Card>
 
       <div className="flex items-center gap-4">

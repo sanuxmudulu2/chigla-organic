@@ -29,6 +29,13 @@ export function validateConfig(c: ScheduleConfig): void {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new Error(`Bad session time "${t}"`);
 }
 
+// A post number (1-based, as stored in rendered_videos/post_log) decomposed into which daily
+// session and which account slot (1-based, matching the slot assigned on the Accounts page) it
+// belongs to. Used by the Send step to match a post to its one correct account instead of
+// sending it to every selected account.
+export const sessionForPost = (postNumber: number, accounts: number) => Math.floor((postNumber - 1) / accounts) + 1;
+export const accountSlotForPost = (postNumber: number, accounts: number) => ((postNumber - 1) % accounts) + 1;
+
 // Clip rotates by +1 each session per account, so no account posts the same clip twice in
 // a row (including across midnight when clips > 3). Hook depends on session+day, so every
 // session uses a fresh hook variant and each (clip, hook) pair is used once per day.

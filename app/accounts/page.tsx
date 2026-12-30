@@ -8,10 +8,11 @@ import { AddProfile } from "./add-profile";
 export const metadata = { title: "Accounts · CHIGLA" };
 
 // Turn Upload-Post's profile data into one view per profile, one entry per platform.
-function toViews(profiles: Profile[], pageIds: Record<string, string | null>): ProfileView[] {
+function toViews(profiles: Profile[], details: Record<string, { facebook_page_id: string | null; slot: number | null }>): ProfileView[] {
   return profiles.map((p) => ({
     profile: p.username,
-    facebookPageId: pageIds[p.username] ?? null,
+    facebookPageId: details[p.username]?.facebook_page_id ?? null,
+    slot: details[p.username]?.slot ?? null,
     accounts: Object.fromEntries(
       PLATFORMS.map((platform) => {
         const acc = p.social_accounts?.[platform];
@@ -40,15 +41,15 @@ export default async function AccountsPage({
   let dbNote: string | undefined;
   try {
     const profiles = await listProfiles();
-    let pageIds: Record<string, string | null> = {};
+    let details: Record<string, { facebook_page_id: string | null; slot: number | null }> = {};
     if (dbReady()) {
       try {
-        pageIds = Object.fromEntries((await listProfileDetails()).map((d) => [d.username, d.facebook_page_id]));
+        details = Object.fromEntries((await listProfileDetails()).map((d) => [d.username, d]));
       } catch (e) {
-        dbNote = `Facebook Page IDs couldn't be loaded: ${(e as Error).message}`;
+        dbNote = `Facebook Page IDs and slots couldn't be loaded: ${(e as Error).message}`;
       }
     }
-    views = toViews(profiles, pageIds);
+    views = toViews(profiles, details);
   } catch (e) {
     error = (e as Error).message;
   }

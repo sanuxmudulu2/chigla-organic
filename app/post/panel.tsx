@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PostStatus } from "@/lib/post-log";
 import type { RenderedVideo } from "@/lib/render-store";
+import { accountSlotForPost } from "@/lib/schedule";
 import { PLATFORMS, type Platform } from "@/lib/uploadpost";
-import { setActiveOfferAction, setActiveProductAction } from "../actions";
-import { Card, ConfirmDialog, Pill } from "../ui";
+import { setActiveOfferAction } from "../actions";
+import { Card, ConfirmDialog, Pill, Toggle } from "../ui";
 import { PLATFORM_STYLE, PlatformLogo } from "../platform-logos";
 
 const PLATFORM_LABEL: Record<Platform, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
@@ -14,8 +15,14 @@ const primary = "rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-medium text
 const secondary = "rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50";
 const field = "rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-base outline-none focus:border-indigo-500";
 
+// One Upload-Post profile, as far as the Post page needs to know: which slot (if any) it holds
+// in the daily rotation, and which platforms it's actually connected on right now.
+export type PostAccount = { profile: string; slot: number | null; platforms: Record<Platform, boolean> };
+
 type RenderResponse = { created: number; alreadyDone: number; errors: string[] } | { error: string };
-type SendResponse = { results: { postNumber: number; profile: string; platform: Platform; ok: boolean; error?: string }[] } | { error: string };
+type SendResponse =
+  | { results: { postNumber: number; profile: string; platform: Platform; ok: boolean; error?: string }[]; skipped: { postNumber: number; platform: Platform; reason: string }[] }
+  | { error: string };
 type DeleteResponse = { ok: true; deleted: number } | { error: string };
 
 // The server can fail before our route even runs (e.g. Vercel's 5-minute function limit), in
@@ -33,23 +40,19 @@ async function readJson<T>(res: Response): Promise<T | { error: string }> {
 export function PostPanel({
   activeOffer,
   offers,
-  activeProduct,
-  products,
   totalSlots,
   accounts,
   videos,
   statuses,
-  profiles,
+  postAccounts,
 }: {
   activeOffer: string;
   offers: string[];
-  activeProduct: string;
-  products: string[];
   totalSlots: number;
   accounts: number;
   videos: RenderedVideo[];
   statuses: Partial<Record<number, PostStatus>>;
-  profiles: string[];
+  postAccounts: PostAccount[];
 }) {
   const router = useRouter();
 
@@ -59,7 +62,6 @@ export function PostPanel({
 
   async function changeOffer(value: string) {
     setOffer(value);
-    setProduct(""); // the product list depends on the offer, so the pick is cleared server-side too
     setOfferBusy(true);
     setOfferMsg(null);
     try {
@@ -71,23 +73,6 @@ export function PostPanel({
     }
   }
 
-  const [product, setProduct] = useState(activeProduct);
-  const [productBusy, setProductBusy] = useState(false);
-  const [productMsg, setProductMsg] = useState<string | null>(null);
-
-  async function changeProduct(value: string) {
-    setProduct(value);
-    setProductBusy(true);
-    setProductMsg(null);
-    try {
-      const r = await setActiveProductAction(value);
-      if (!r.ok) setProductMsg(r.error);
-      else router.refresh();
-    } finally {
-      setProductBusy(false);
-    }
-  }
-
   const [renderBusy, setRenderBusy] = useState(false);
   const [renderMsg, setRenderMsg] = useState<string | null>(null);
   const [renderErrors, setRenderErrors] = useState<string[]>([]);
@@ -96,9 +81,26 @@ export function PostPanel({
   const byPost = useMemo(() => new Map(videos.map((v) => [v.post_number, v])), [videos]);
   const [selected, setSelected] = useState<Set<number>>(() => new Set(videos.map((v) => v.post_number)));
   const [platforms, setPlatforms] = useState<Platform[]>([...PLATFORMS]);
-  const [selectedProfiles, setSelectedProfiles] = useState<string[]>(profiles);
+
+  // "Connected" (default): post N goes to whichever account holds slot N, per platform - no
+  // picking required. "Manual": pick exactly which accounts get today's selected posts, per
+  // platform - for a one-off resend or a day where you want specific accounts only.
+  const [connectedMode, setConnectedMode] = useState(true);
+  const [manualAccounts, setManualAccounts] = useState<Record<Platform, string[]>>({ tiktok: [], instagram: [], youtube: [], facebook: [] });
   const [sendBusy, setSendBusy] = useState(false);
   const [sendMsg, setSendMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Per platform, the connected accounts ordered by slot (unslotted ones last) - used both for
+  // the "Connected" mode preview table and as the choices in "Manual" mode.
+  const byPlatform = useMemo(() => {
+    const out = {} as Record<Platform, PostAccount[]>;
+    for (const p of PLATFORMS) {
+      out[p] = postAccounts
+        .filter((a) => a.platforms[p])
+        .sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99));
+    }
+    return out;
+  }, [postAccounts]);
 
   async function createVideos() {
     setRenderBusy(true);
@@ -137,8 +139,11 @@ export function PostPanel({
     setPlatforms((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]));
   }
 
-  function toggleProfile(p: string) {
-    setSelectedProfiles((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]));
+  function toggleManualAccount(platform: Platform, profile: string) {
+    setManualAccounts((cur) => {
+      const list = cur[platform];
+      return { ...cur, [platform]: list.includes(profile) ? list.filter((x) => x !== profile) : [...list, profile] };
+    });
   }
 
   async function send() {
@@ -148,13 +153,19 @@ export function PostPanel({
       const res = await fetch("/api/send", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ postNumbers: [...selected], platforms, profiles: selectedProfiles }),
+        body: JSON.stringify({
+          postNumbers: [...selected],
+          platforms,
+          mode: connectedMode ? "connected" : "manual",
+          manualAccounts,
+        }),
       });
       const j = await readJson<SendResponse>(res);
       if ("error" in j) setSendMsg({ ok: false, text: j.error });
       else {
         const okCount = j.results.filter((r) => r.ok).length;
-        setSendMsg({ ok: okCount === j.results.length, text: `${okCount} / ${j.results.length} sends succeeded.` });
+        const skippedText = j.skipped.length ? `, ${j.skipped.length} skipped (no connected account for that slot)` : "";
+        setSendMsg({ ok: okCount === j.results.length && j.results.length > 0, text: `${okCount} / ${j.results.length} sends succeeded${skippedText}.` });
         router.refresh();
       }
     } catch (e) {
@@ -163,6 +174,8 @@ export function PostPanel({
       setSendBusy(false);
     }
   }
+
+  const canSend = connectedMode || platforms.some((p) => manualAccounts[p].length > 0);
 
   // Bulk delete: select any number of rendered videos, confirm once, remove them (and their
   // files in Vercel Blob) in one request.
@@ -202,8 +215,10 @@ export function PostPanel({
 
   return (
     <>
-      <Card title="Active offer & product">
-        <p className="mb-3 text-sm text-stone-500">Which Offers/&lt;name&gt;/Shopping/&lt;product&gt; folder in Drive this page renders from.</p>
+      <Card title="Active offer">
+        <p className="mb-3 text-sm text-stone-500">
+          Which Clips/&lt;name&gt; folder in Drive this page renders from, and whose hashtags apply.
+        </p>
         <div className="flex flex-wrap items-center gap-3">
           {offers.length > 0 ? (
             <select
@@ -230,41 +245,12 @@ export function PostPanel({
           )}
           {offerMsg && <span className="text-sm text-red-600">{offerMsg}</span>}
         </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          {products.length > 0 ? (
-            <select
-              value={product}
-              disabled={productBusy || !offer}
-              onChange={(e) => changeProduct(e.target.value)}
-              className={`${field} w-full max-w-xs`}
-            >
-              <option value="">Pick a product...</option>
-              {products.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              value={product}
-              disabled={productBusy || !offer}
-              onChange={(e) => changeProduct(e.target.value)}
-              placeholder="e.g. iPad"
-              className={`${field} w-full max-w-xs`}
-            />
-          )}
-          {productMsg && <span className="text-sm text-red-600">{productMsg}</span>}
-        </div>
       </Card>
 
       <Card title="Render today's videos">
         <p className="mb-4 text-base text-stone-600">
-          Combines the Entry / Shopping / Checkout (or Unboxing) clips for{" "}
-          <strong>{offer || "(no offer set)"}</strong> / <strong>{product || "(no product set)"}</strong> into one
-          video per post, with the day&apos;s hook burned in. Safe to press again - it only makes what&apos;s still
-          missing.
+          Adds the day&apos;s hook on top of one of <strong>{offer || "(no offer set)"}</strong>&apos;s 5 ready
+          clips per post. Safe to press again - it only makes what&apos;s still missing.
         </p>
         <label className="mb-4 flex items-center gap-2 text-sm font-medium text-stone-700">
           Videos to create
@@ -278,7 +264,7 @@ export function PostPanel({
           />
           <span className="text-stone-400">of {totalSlots}</span>
         </label>
-        <button onClick={createVideos} disabled={renderBusy || !offer || !product} className={primary}>
+        <button onClick={createVideos} disabled={renderBusy || !offer} className={primary}>
           {renderBusy ? "Rendering... this can take a minute" : `Create ${count === totalSlots ? "" : count + " "}video${count === 1 ? "" : "s"}`}
         </button>
         {renderMsg && <p className="mt-3 text-base text-stone-700">{renderMsg}</p>}
@@ -292,7 +278,7 @@ export function PostPanel({
       </Card>
 
       <Card title="Send">
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div>
             <p className="mb-2 text-sm font-semibold text-stone-700">Platforms</p>
             <div className="flex flex-wrap gap-2">
@@ -315,35 +301,82 @@ export function PostPanel({
             </div>
           </div>
 
-          <div>
-            <p className="mb-2 text-sm font-semibold text-stone-700">Accounts</p>
-            {profiles.length === 0 ? (
-              <p className="text-sm text-stone-500">No connected accounts found.</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {profiles.map((p) => {
-                  const on = selectedProfiles.includes(p);
-                  return (
-                    <button
-                      key={p}
-                      onClick={() => toggleProfile(p)}
-                      className={`rounded-full border px-3.5 py-1.5 text-sm font-medium ${
-                        on ? "border-indigo-600 bg-indigo-600 text-white" : "border-stone-300 bg-white text-stone-600"
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+          <div className="flex items-center gap-3">
+            <Toggle checked={connectedMode} onChange={setConnectedMode} />
+            <div className="text-sm">
+              <p className="font-semibold text-stone-800">{connectedMode ? "Connected" : "Choose accounts"}</p>
+              <p className="text-stone-500">
+                {connectedMode
+                  ? "Each post goes to whichever account holds its slot automatically. A slot with no connected account on a platform is skipped, not shifted onto another."
+                  : "Pick exactly which accounts get today's selected posts, per platform - for a resend or a one-off day."}
+              </p>
+            </div>
           </div>
 
-          <button
-            onClick={send}
-            disabled={sendBusy || selected.size === 0 || platforms.length === 0 || selectedProfiles.length === 0}
-            className={primary}
-          >
+          {connectedMode ? (
+            <div className="overflow-x-auto rounded-xl border border-stone-200">
+              <table className="w-full min-w-[480px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-stone-200 text-stone-500">
+                    <th className="px-4 py-2 font-semibold">Slot</th>
+                    {platforms.map((p) => (
+                      <th key={p} className="px-4 py-2 font-semibold">
+                        {PLATFORM_LABEL[p]}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: accounts }, (_, i) => i + 1).map((slot) => (
+                    <tr key={slot} className="border-b border-stone-200 last:border-0">
+                      <td className="px-4 py-2 font-medium text-stone-700">{slot}</td>
+                      {platforms.map((p) => {
+                        const acc = byPlatform[p].find((a) => a.slot === slot);
+                        return (
+                          <td key={p} className="px-4 py-2 text-stone-600">
+                            {acc ? acc.profile : <span className="text-stone-300">—</span>}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {platforms.map((p) => (
+                <div key={p}>
+                  <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-stone-700">
+                    <PlatformLogo platform={p} /> {PLATFORM_LABEL[p]}
+                  </p>
+                  {byPlatform[p].length === 0 ? (
+                    <p className="text-sm text-stone-400">No connected accounts.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {byPlatform[p].map((a) => {
+                        const on = manualAccounts[p].includes(a.profile);
+                        return (
+                          <button
+                            key={a.profile}
+                            onClick={() => toggleManualAccount(p, a.profile)}
+                            className={`rounded-full border px-3.5 py-1.5 text-sm font-medium ${
+                              on ? "border-indigo-600 bg-indigo-600 text-white" : "border-stone-300 bg-white text-stone-600"
+                            }`}
+                          >
+                            {a.profile}
+                            {a.slot && <span className="ml-1 opacity-70">· slot {a.slot}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button onClick={send} disabled={sendBusy || selected.size === 0 || platforms.length === 0 || !canSend} className={primary}>
             {sendBusy ? "Sending..." : `Send ${selected.size} post${selected.size === 1 ? "" : "s"}`}
           </button>
           {sendMsg && (
@@ -376,7 +409,7 @@ export function PostPanel({
           {slots.map((n) => {
             const v = byPost.get(n);
             const session = Math.floor((n - 1) / accounts) + 1;
-            const account = ((n - 1) % accounts) + 1;
+            const account = accountSlotForPost(n, accounts);
             const status = statuses[n];
             return (
               <div key={n} className="rounded-xl border border-stone-200 p-3">
@@ -400,9 +433,7 @@ export function PostPanel({
                   <>
                     <video controls src={v.blob_url} className="w-full rounded-lg bg-black" style={{ aspectRatio: "9/16" }} />
                     <p className="mt-2 line-clamp-2 text-sm text-stone-600">{v.hook_text}</p>
-                    <p className="mt-1 text-xs text-stone-400">
-                      {v.product} · ends in {v.video_type === "unboxing" ? "Unboxing" : "Checkout"}
-                    </p>
+                    <p className="mt-1 truncate text-xs text-stone-400">Clip: {v.clip_name}</p>
                   </>
                 ) : (
                   <p className="flex aspect-[9/16] items-center justify-center rounded-lg bg-stone-100 text-sm text-stone-400">

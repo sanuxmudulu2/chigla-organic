@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "../ui";
 import { PLATFORM_STYLE, PlatformLogo, type PlatformKey } from "../platform-logos";
-import { setFacebookPageAction } from "../actions";
+import { setFacebookPageAction, setProfileSlotAction } from "../actions";
 
 type Platform = PlatformKey;
 const LABEL: Record<Platform, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
@@ -17,6 +17,7 @@ export type AccountView =
 export type ProfileView = {
   profile: string;
   facebookPageId: string | null;
+  slot: number | null;
   accounts: Record<Platform, AccountView>;
 };
 
@@ -62,6 +63,7 @@ export function AccountsView({ profiles, dbReady }: { profiles: ProfileView[]; d
         <Card key={p.profile} className="!p-0 overflow-x-auto">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 px-6 py-4">
             <h2 className="text-xl font-semibold text-stone-900">{p.profile}</h2>
+            <SlotField profile={p.profile} current={p.slot} disabled={!dbReady} />
           </div>
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
@@ -108,6 +110,42 @@ export function AccountsView({ profiles, dbReady }: { profiles: ProfileView[]; d
         </Card>
       ))}
     </>
+  );
+}
+
+// Which of the 5 daily account slots this profile holds (see lib/schedule.ts) - the Post page's
+// "Connected" send mode matches each post to the profile holding its slot, so this is what keeps
+// rotation stable when a flagged account gets swapped out for a freshly-connected one.
+function SlotField({ profile, current, disabled }: { profile: string; current: number | null; disabled: boolean }) {
+  const router = useRouter();
+  const [value, setValue] = useState(current?.toString() ?? "");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <span className="text-stone-500">Slot</span>
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="1-5"
+        disabled={disabled}
+        className="w-14 rounded-lg border border-stone-300 bg-white px-2 py-1 text-center outline-none focus:border-indigo-500"
+      />
+      <button
+        disabled={disabled || pending || value.trim() === (current?.toString() ?? "")}
+        onClick={() =>
+          start(async () => {
+            const r = await setProfileSlotAction(profile, value);
+            setMsg(r.ok ? null : r.error);
+            if (r.ok) router.refresh();
+          })
+        }
+        className="rounded-full border border-stone-300 px-3 py-1 font-medium text-stone-700 hover:bg-stone-100 disabled:opacity-50"
+      >
+        Save
+      </button>
+      {msg && <span className="text-red-600">{msg}</span>}
+    </div>
   );
 }
 

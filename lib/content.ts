@@ -8,7 +8,7 @@ export type Caption = { id: number; text: string; active: boolean };
 export type HashtagCategory = "broad" | "company" | "product";
 export type Hashtag = { id: number; tag: string; category: HashtagCategory; offer: string | null; active: boolean };
 export type Hook = { id: number; text: string; active: boolean };
-export type ProfileDetails = { username: string; facebook_page_id: string | null };
+export type ProfileDetails = { username: string; facebook_page_id: string | null; slot: number | null };
 
 // ---- Captions ----
 export const listCaptions = () => select<Caption>("captions", "select=id,text,active&order=id.asc");
@@ -47,7 +47,7 @@ export const deleteAllHooks = () => remove("hooks", "id=gt.0");
 
 // ---- Profile details ----
 export const listProfileDetails = () =>
-  select<ProfileDetails>("profile_settings", "select=username,facebook_page_id");
+  select<ProfileDetails>("profile_settings", "select=username,facebook_page_id,slot");
 
 export const setFacebookPageId = (username: string, pageId: string | null) =>
   upsert(
@@ -55,6 +55,12 @@ export const setFacebookPageId = (username: string, pageId: string | null) =>
     { username, facebook_page_id: pageId, updated_at: new Date().toISOString() },
     "username",
   );
+
+// The slot (1-5) a profile holds in the daily rotation - see lib/schedule.ts. Kept separate
+// from Upload-Post's own account order so swapping a flagged account for a new one under the
+// same slot doesn't disturb anything else. `null` clears it (upsert only touches this column).
+export const setProfileSlot = (username: string, slot: number | null) =>
+  upsert("profile_settings", { username, slot, updated_at: new Date().toISOString() }, "username");
 
 // ---- Post text (Post page's Send step) ----
 // A ready-to-use caption: a random active caption, plus 5 hashtags built from three pools - 1

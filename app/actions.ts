@@ -13,9 +13,11 @@ import {
   deleteHashtag,
   deleteHook,
   setCaptionActive,
+  listProfileDetails,
   setFacebookPageId,
   setHashtagActive,
   setHookActive,
+  setProfileSlot,
   type HashtagCategory,
 } from "@/lib/content";
 
@@ -40,14 +42,7 @@ export async function saveSettingsAction(s: Settings): Promise<Result> {
     return { ok: false, error: "Every session needs a time." };
   if (!Number.isInteger(s.staggerMinutes) || s.staggerMinutes < 0 || s.staggerMinutes > 30)
     return { ok: false, error: "The gap between accounts must be 0 to 30 minutes." };
-  if (!["SELF_ONLY", "PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR"].includes(s.tiktokPrivacy))
-    return { ok: false, error: "Pick a valid TikTok privacy setting." };
-  if (!["private", "unlisted", "public"].includes(s.youtubePrivacy))
-    return { ok: false, error: "Pick a valid YouTube privacy setting." };
   if (typeof s.activeOffer !== "string") return { ok: false, error: "Pick an active offer." };
-  const totalSlots = DEFAULT_SCHEDULE.accounts * s.sessionTimes.length;
-  if (!Number.isInteger(s.unboxingCount) || s.unboxingCount < 0 || s.unboxingCount > totalSlots)
-    return { ok: false, error: `Videos ending in Unboxing must be 0 to ${totalSlots}.` };
   for (const p of PLATFORMS) {
     const t = s.viralTiers?.[p];
     if (!Array.isArray(t) || t.length !== 3 || !t.every((n) => Number.isInteger(n) && n > 0) || !(t[0] < t[1] && t[1] < t[2]))
@@ -57,21 +52,11 @@ export async function saveSettingsAction(s: Settings): Promise<Result> {
 }
 
 // Changes just the active offer (used on the Post page) without touching the rest of Settings.
-// Clears the active product too, since the product list depends on which offer is picked.
 export async function setActiveOfferAction(offer: string): Promise<Result> {
   if (typeof offer !== "string") return { ok: false, error: "Pick an offer." };
   return run(async () => {
     const { settings } = await getSettings();
-    await saveSettings({ ...settings, activeOffer: offer, activeProduct: "" });
-  });
-}
-
-// Changes just the active product (used on the Post page) without touching the rest of Settings.
-export async function setActiveProductAction(product: string): Promise<Result> {
-  if (typeof product !== "string") return { ok: false, error: "Pick a product." };
-  return run(async () => {
-    const { settings } = await getSettings();
-    await saveSettings({ ...settings, activeProduct: product });
+    await saveSettings({ ...settings, activeOffer: offer });
   });
 }
 
@@ -147,4 +132,17 @@ export async function setFacebookPageAction(username: string, pageId: string): P
   if (id && !/^\d{5,25}$/.test(id)) return { ok: false, error: "A Facebook Page ID is only digits." };
   if (!username) return { ok: false, error: "Unknown profile." };
   return run(() => setFacebookPageId(username, id || null));
+}
+
+// The slot (1-N) this profile holds in the daily rotation - see lib/schedule.ts. Empty clears it.
+export async function setProfileSlotAction(username: string, slot: string): Promise<Result> {
+  if (!username) return { ok: false, error: "Unknown profile." };
+  const trimmed = slot.trim();
+  if (!trimmed) return run(() => setProfileSlot(username, null));
+  const n = Number(trimmed);
+  if (!Number.isInteger(n) || n < 1 || n > DEFAULT_SCHEDULE.accounts)
+    return { ok: false, error: `Slot must be 1 to ${DEFAULT_SCHEDULE.accounts}.` };
+  const taken = (await listProfileDetails()).find((d) => d.slot === n && d.username !== username);
+  if (taken) return { ok: false, error: `Slot ${n} is already ${taken.username}'s.` };
+  return run(() => setProfileSlot(username, n));
 }

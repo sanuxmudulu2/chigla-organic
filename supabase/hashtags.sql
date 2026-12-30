@@ -13,7 +13,7 @@ create table if not exists public.hashtags (
   id bigint generated always as identity primary key,
   tag text not null check (char_length(tag) between 2 and 100),  -- includes the #
   category text not null default 'product' check (category in ('broad', 'company', 'product')),
-  offer text,  -- required for 'company' tags (which Offers/<name> this belongs to); unused otherwise
+  offer text,  -- required for 'company' tags (which Clips/<name> offer this belongs to); unused otherwise
   active boolean not null default true,
   created_at timestamptz not null default now()
 );

@@ -34,7 +34,7 @@ export default async function TextPage() {
       <PageHeader title="Text" />
       {dbProblem() && <Notice>{dbProblem()}</Notice>}
       {error && <Notice>{error}</Notice>}
-      {offersError && <Notice>Can&apos;t read the Offers folder in Drive: {offersError} (company hashtags will need offer names typed in by hand)</Notice>}
+      {offersError && <Notice>Can&apos;t read the Clips folder in Drive: {offersError} (company hashtags will need offer names typed in by hand)</Notice>}
       <div className="grid gap-6 lg:grid-cols-2">
         <CaptionsCard captions={captions} />
         <HashtagsCard tags={tags} offers={offers} />

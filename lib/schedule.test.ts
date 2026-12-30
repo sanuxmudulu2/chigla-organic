@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPlan, zonedToUtcIso, type ScheduleConfig } from "./schedule.ts";
+import { accountSlotForPost, buildPlan, sessionForPost, zonedToUtcIso, type ScheduleConfig } from "./schedule.ts";
 
 const cfg: ScheduleConfig = {
   accounts: 5,
@@ -48,4 +48,9 @@ test("accounts are staggered 5 minutes apart", () => {
 test("timezone conversion handles Sydney DST (AEDT +11 in Oct after DST start, AEST +10 in Jul)", () => {
   assert.equal(zonedToUtcIso("2026-10-05", "07:00", "Australia/Sydney"), "2026-10-04T20:00:00Z");
   assert.equal(zonedToUtcIso("2026-07-01", "07:00", "Australia/Sydney"), "2026-06-30T21:00:00Z");
+});
+
+test("post numbers decompose into session and account slot, matching the plan's own ordering", () => {
+  assert.deepEqual([1, 2, 5, 6, 25].map((n) => sessionForPost(n, 5)), [1, 1, 1, 2, 5]);
+  assert.deepEqual([1, 2, 5, 6, 25].map((n) => accountSlotForPost(n, 5)), [1, 2, 5, 1, 5]);
 });

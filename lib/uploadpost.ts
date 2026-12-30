@@ -8,7 +8,6 @@ export type PostInput = {
   user: string; // Upload-Post profile name
   platforms: Platform[];
   title: string; // caption (also the YouTube title)
-  description?: string;
   facebookPageId?: string; // required by Upload-Post when posting to Facebook
   tiktokPrivacy?: string; // e.g. PUBLIC_TO_EVERYONE | SELF_ONLY
   youtubePrivacy?: string; // public | unlisted | private
@@ -26,7 +25,6 @@ export function buildFields(i: PostInput): [string, string][] {
   const f: [string, string][] = [["user", i.user]];
   for (const p of i.platforms) f.push(["platform[]", p]);
   f.push(["title", i.title]);
-  if (i.description) f.push(["description", i.description]);
   if (i.platforms.includes("tiktok")) {
     f.push(["post_mode", "DIRECT_POST"]);
     if (i.tiktokPrivacy) f.push(["privacy_level", i.tiktokPrivacy]);
@@ -75,6 +73,18 @@ export async function uploadVideoByUrl(i: PostInput & { videoUrl: string }) {
   for (const [k, v] of buildFields(i)) form.append(k, v);
   form.append("video_url", i.videoUrl);
   const res = await fetch(`${BASE}/upload`, { method: "POST", headers: authHeaders(), body: form });
+  return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
+}
+
+// Same as uploadVideoByUrl, but for a single image (post_mode/privacy_level etc. reuse
+// buildFields as-is - none of those fields are video-specific). Used by the Tutorial post
+// feature. Upload-Post's endpoint also accepts several images for a carousel, but we only ever
+// send one.
+export async function uploadPhotoByUrl(i: PostInput & { imageUrl: string }) {
+  const form = new FormData();
+  for (const [k, v] of buildFields(i)) form.append(k, v);
+  form.append("photos[]", i.imageUrl);
+  const res = await fetch(`${BASE}/upload_photos`, { method: "POST", headers: authHeaders(), body: form });
   return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
 }
 
