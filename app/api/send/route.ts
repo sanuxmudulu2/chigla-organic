@@ -3,7 +3,8 @@ import { DEFAULT_SCHEDULE, todayIn } from "@/lib/config";
 import { composePostText, listCaptions, listHashtags, listProfileDetails } from "@/lib/content";
 import { logPostResult } from "@/lib/post-log";
 import { listRenderedVideos } from "@/lib/render-store";
-import { accountSlotForPost } from "@/lib/schedule";
+import { accountSlotForPost, buildPlan } from "@/lib/schedule";
+import { getSettings } from "@/lib/settings";
 import { listProfiles, PLATFORMS, uploadVideoByUrl, type Platform } from "@/lib/uploadpost";
 
 export const maxDuration = 300;
@@ -14,7 +15,7 @@ type Body = {
   mode?: "connected" | "manual";
   manualAccounts?: Partial<Record<Platform, string[]>>;
 };
-type OneResult = { postNumber: number; profile: string; platform: Platform; ok: boolean; error?: string };
+type OneResult = { postNumber: number; profile: string; platform: Platform; ok: boolean; scheduled: boolean; error?: string };
 
 // Sends the chosen combined videos out. Two modes:
 // - "connected" (the default): post N always goes to whichever profile holds post N's account
@@ -23,6 +24,12 @@ type OneResult = { postNumber: number; profile: string; platform: Platform; ok: 
 //   so a short-handed platform just gets fewer posts that day.
 // - "manual": send exactly the chosen posts to exactly the chosen accounts per platform,
 //   ignoring slot-matching - for resending a specific post to a specific account, testing, etc.
+//
+// A post due more than a few minutes from now is submitted with Upload-Post's own scheduled_date
+// instead of posting immediately - Upload-Post's own servers then fire it later, at its real
+// session time, with nothing on our side needing to stay open or be re-triggered. It comes back
+// 202+job_id instead of 200+request_id, logged as "pending" until lib/post-log.ts's
+// resolveScheduledSends later confirms it actually went out.
 export async function POST(req: Request) {
   const b = (await req.json()) as Partial<Body>;
   const platforms = (b.platforms ?? []).filter((p): p is Platform => PLATFORMS.includes(p));
@@ -33,7 +40,15 @@ export async function POST(req: Request) {
   if (mode === "manual" && platforms.every((p) => !(b.manualAccounts?.[p]?.length)))
     return NextResponse.json({ error: "Pick at least one account for a chosen platform." }, { status: 400 });
 
+  const { settings } = await getSettings();
   const date = todayIn(DEFAULT_SCHEDULE.timeZone);
+  const plan = buildPlan({ ...DEFAULT_SCHEDULE, sessionTimes: settings.sessionTimes, staggerMinutes: settings.staggerMinutes }, date, 1);
+  const MIN_LEAD_MS = 3 * 60_000; // due sooner than this - just post it now rather than schedule it
+  const scheduledForPost = (postNumber: number): string | undefined => {
+    const publishAt = plan[postNumber - 1]?.publishAt;
+    return publishAt && Date.parse(publishAt) > Date.now() + MIN_LEAD_MS ? publishAt : undefined;
+  };
+
   const [videos, profiles, profileDetails, captions, hashtags] = await Promise.all([
     listRenderedVideos(date),
     listProfiles(),
@@ -76,10 +91,11 @@ export async function POST(req: Request) {
   for (const { postNumber, platform, profile } of targets) {
     const video = videos.find((v) => v.post_number === postNumber);
     if (!video) {
-      results.push({ postNumber, profile, platform, ok: false, error: "Not rendered yet" });
+      results.push({ postNumber, profile, platform, ok: false, scheduled: false, error: "Not rendered yet" });
       continue;
     }
     const text = composePostText(video.hook_text, captions, hashtags, video.offer);
+    const scheduledDate = scheduledForPost(postNumber);
     try {
       const facebookPageId = platform === "facebook" ? (pageIdByProfile[profile] ?? undefined) : undefined;
       const r = await uploadVideoByUrl({
@@ -89,24 +105,26 @@ export async function POST(req: Request) {
         facebookPageId,
         tiktokPrivacy: "PUBLIC_TO_EVERYONE",
         youtubePrivacy: "public",
-        async: true,
+        ...(scheduledDate ? { scheduledDate } : { async: true }),
         videoUrl: video.blob_url,
       });
+      const body = r.body as Record<string, unknown>;
       const errorText = r.ok ? undefined : JSON.stringify(r.body).slice(0, 500);
-      results.push({ postNumber, profile, platform, ok: r.ok, error: errorText });
+      results.push({ postNumber, profile, platform, ok: r.ok, scheduled: Boolean(scheduledDate), error: errorText });
       await logPostResult({
         post_date: date,
         post_number: postNumber,
         platform,
         profile,
-        scheduled_for: new Date().toISOString(),
-        status: r.ok ? "success" : "failed",
-        upload_request_id: (r.body as Record<string, unknown>)?.request_id as string | undefined,
+        scheduled_for: scheduledDate ?? new Date().toISOString(),
+        status: r.ok ? (scheduledDate ? "pending" : "success") : "failed",
+        upload_request_id: body?.request_id as string | undefined,
+        job_id: body?.job_id as string | undefined,
         error: errorText,
       });
     } catch (e) {
       const error = (e as Error).message;
-      results.push({ postNumber, profile, platform, ok: false, error });
+      results.push({ postNumber, profile, platform, ok: false, scheduled: false, error });
       await logPostResult({
         post_date: date,
         post_number: postNumber,

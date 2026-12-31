@@ -27,7 +27,7 @@ export type PostAccount = {
 
 type RenderResponse = { created: number; alreadyDone: number; errors: string[] } | { error: string };
 type SendResponse =
-  | { results: { postNumber: number; profile: string; platform: Platform; ok: boolean; error?: string }[]; skipped: { postNumber: number; platform: Platform; reason: string }[] }
+  | { results: { postNumber: number; profile: string; platform: Platform; ok: boolean; scheduled: boolean; error?: string }[]; skipped: { postNumber: number; platform: Platform; reason: string }[] }
   | { error: string };
 type DeleteResponse = { ok: true; deleted: number } | { error: string };
 
@@ -169,9 +169,17 @@ export function PostPanel({
       const j = await readJson<SendResponse>(res);
       if ("error" in j) setSendMsg({ ok: false, text: j.error });
       else {
-        const okCount = j.results.filter((r) => r.ok).length;
+        const okResults = j.results.filter((r) => r.ok);
+        const scheduledCount = okResults.filter((r) => r.scheduled).length;
+        const sentNowCount = okResults.length - scheduledCount;
+        const failCount = j.results.length - okResults.length;
+        const parts = [
+          sentNowCount ? `${sentNowCount} sent now` : null,
+          scheduledCount ? `${scheduledCount} scheduled for their session time` : null,
+          failCount ? `${failCount} failed` : null,
+        ].filter(Boolean);
         const skippedText = j.skipped.length ? `, ${j.skipped.length} skipped (no connected account for that slot)` : "";
-        setSendMsg({ ok: okCount === j.results.length && j.results.length > 0, text: `${okCount} / ${j.results.length} sends succeeded${skippedText}.` });
+        setSendMsg({ ok: failCount === 0 && j.results.length > 0, text: `${parts.join(", ") || "Nothing sent"}${skippedText}.` });
         router.refresh();
       }
     } catch (e) {
@@ -385,6 +393,10 @@ export function PostPanel({
           <button onClick={send} disabled={sendBusy || selected.size === 0 || platforms.length === 0 || !canSend} className={primary}>
             {sendBusy ? "Sending..." : `Send ${selected.size} post${selected.size === 1 ? "" : "s"}`}
           </button>
+          <p className="text-sm text-stone-500">
+            A post due more than a few minutes from now is scheduled for its real session time (Upload-Post fires it
+            later on its own) instead of going out immediately.
+          </p>
           {sendMsg && (
             <p className={`text-base ${sendMsg.ok ? "text-emerald-700" : "text-red-600"}`}>{sendMsg.text}</p>
           )}

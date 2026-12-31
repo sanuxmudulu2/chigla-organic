@@ -11,8 +11,7 @@ export type PostInput = {
   facebookPageId?: string; // required by Upload-Post when posting to Facebook
   tiktokPrivacy?: string; // e.g. PUBLIC_TO_EVERYONE | SELF_ONLY
   youtubePrivacy?: string; // public | unlisted | private
-  scheduledDate?: string; // ISO-8601; omit to publish now
-  timezone?: string;
+  scheduledDate?: string; // ISO-8601 with a trailing Z (already a UTC instant) - omit to publish now
   async?: boolean;
 };
 
@@ -34,10 +33,9 @@ export function buildFields(i: PostInput): [string, string][] {
     if (!i.facebookPageId) throw new Error("Facebook needs a Page ID (facebook_page_id)");
     f.push(["facebook_page_id", i.facebookPageId]);
   }
-  if (i.scheduledDate) {
-    f.push(["scheduled_date", i.scheduledDate]);
-    if (i.timezone) f.push(["timezone", i.timezone]);
-  }
+  // scheduledDate is always a Z-suffixed UTC instant (see lib/schedule.ts's zonedToUtcIso) - no
+  // separate timezone field, so there's no ambiguity between the two being sent together.
+  if (i.scheduledDate) f.push(["scheduled_date", i.scheduledDate]);
   if (i.async) f.push(["async_upload", "true"]);
   return f;
 }
@@ -70,6 +68,8 @@ export async function uploadVideo(i: PostInput, video: Blob, filename: string) {
 // video somewhere public (Vercel Blob). The field is just "video" either way - Upload-Post
 // accepts a file or a URL string under the same key, there's no separate "video_url" field
 // (confirmed against their docs after a real post returned "Video file or video url is required").
+// Passing scheduledDate switches the response from 200+request_id (posted now) to 202+job_id
+// (queued for later - see lib/post-log.ts's resolveScheduledSends for how that gets resolved).
 export async function uploadVideoByUrl(i: PostInput & { videoUrl: string }) {
   const form = new FormData();
   for (const [k, v] of buildFields(i)) form.append(k, v);
@@ -90,8 +90,11 @@ export async function uploadPhotoByUrl(i: PostInput & { imageUrl: string }) {
   return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
 }
 
-export async function uploadStatus(requestId: string) {
-  const url = `${BASE}/uploadposts/status?request_id=${encodeURIComponent(requestId)}`;
+// Same status endpoint either way - a request_id (an immediate or async post) or a job_id (a
+// scheduled post, before or after it fires) are both accepted, as alternative query params.
+export async function uploadStatus(by: { requestId: string } | { jobId: string }) {
+  const param = "requestId" in by ? `request_id=${encodeURIComponent(by.requestId)}` : `job_id=${encodeURIComponent(by.jobId)}`;
+  const url = `${BASE}/uploadposts/status?${param}`;
   const res = await fetch(url, { headers: authHeaders() });
   return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
 }

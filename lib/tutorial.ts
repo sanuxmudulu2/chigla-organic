@@ -24,8 +24,9 @@ import { remove, select, upsert } from "./db.ts";
 // something Upload-Post exposes. Tutorial posts are TikTok/Instagram/Facebook only.
 export const TUTORIAL_PLATFORMS: Platform[] = ["tiktok", "instagram", "facebook"];
 
-export const DEFAULT_TUTORIAL_CAPTION =
-  "📌 New here? Check this post for the exact steps to claim your reward!";
+// Picked fresh (not stored) each time a tutorial is posted without an explicit caption.
+const TUTORIAL_CAPTIONS = ["Thank me later", "❤️", ""];
+export const randomTutorialCaption = () => TUTORIAL_CAPTIONS[Math.floor(Math.random() * TUTORIAL_CAPTIONS.length)];
 
 export type TutorialStatus = "pending" | "success" | "failed" | "flagged";
 
@@ -68,7 +69,7 @@ export async function postTutorial(
   username: string,
   platform: Platform,
   offer: string,
-  caption: string = DEFAULT_TUTORIAL_CAPTION,
+  caption: string = randomTutorialCaption(),
 ): Promise<TutorialPost> {
   const [media, current, profileDetails] = await Promise.all([
     listOfferTutorialMedia(offer),
@@ -147,7 +148,7 @@ export async function refreshTutorialLinks(limit = 5): Promise<{ checked: number
   const rows = (await listTutorialPosts()).filter((r) => r.status === "success" && r.upload_request_id && !r.post_url).slice(0, limit);
   let resolved = 0;
   for (const row of rows) {
-    const { ok, body } = await uploadStatus(row.upload_request_id!);
+    const { ok, body } = await uploadStatus({ requestId: row.upload_request_id! });
     if (!ok) continue;
     const result = extractPlatformResult(body, row.platform);
     if (!result?.post_url && !result?.platform_post_id) continue;
