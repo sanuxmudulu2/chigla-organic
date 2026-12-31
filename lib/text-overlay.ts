@@ -67,10 +67,17 @@ function balancedLines(ctx: SKRSContext2D, words: string[], n: number): string[]
     for (let k = i; k < words.length; k++) remainingWidth += widths[k] + (k > i ? spaceWidth : 0);
     const target = remainingWidth / linesLeft;
 
+    // Add the next word as long as doing so lands closer to this line's fair share than
+    // stopping would - not just "while it still fits under the target". A hard ceiling stops
+    // one word short whenever that word would tip just past the target, even by a little,
+    // which quietly dumps the rest of that word's width (and everything after it) onto the
+    // following lines - exactly the kind of lopsided split a nearest-target rule avoids.
     let currentWidth = widths[i];
     let j = i + 1;
-    while (j < words.length && words.length - j > linesLeft - 1 && currentWidth + spaceWidth + widths[j] <= target) {
-      currentWidth += spaceWidth + widths[j];
+    while (j < words.length && words.length - j > linesLeft - 1) {
+      const withWord = currentWidth + spaceWidth + widths[j];
+      if (Math.abs(withWord - target) >= Math.abs(currentWidth - target)) break;
+      currentWidth = withWord;
       j++;
     }
     lines.push(words.slice(i, j).join(" "));
