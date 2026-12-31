@@ -109,17 +109,25 @@ export async function POST(req: Request) {
         videoUrl: video.blob_url,
       });
       const body = r.body as Record<string, unknown>;
-      const errorText = r.ok ? undefined : JSON.stringify(r.body).slice(0, 500);
-      results.push({ postNumber, profile, platform, ok: r.ok, scheduled: Boolean(scheduledDate), error: errorText });
+      const jobId = body?.job_id as string | undefined;
+      const requestId = body?.request_id as string | undefined;
+      // A scheduled request (202) is only actually trackable if Upload-Post handed back a
+      // job_id - without one, resolveScheduledSends has nothing to poll and the row would sit
+      // as "pending" forever even though nothing was really confirmed. Treat that as a failure,
+      // with the raw response kept in `error` so it's visible instead of silently stuck.
+      const scheduleBroken = Boolean(scheduledDate) && !jobId;
+      const ok = r.ok && !scheduleBroken;
+      const errorText = ok ? undefined : JSON.stringify(r.body).slice(0, 500);
+      results.push({ postNumber, profile, platform, ok, scheduled: Boolean(scheduledDate) && ok, error: errorText });
       await logPostResult({
         post_date: date,
         post_number: postNumber,
         platform,
         profile,
         scheduled_for: scheduledDate ?? new Date().toISOString(),
-        status: r.ok ? (scheduledDate ? "pending" : "success") : "failed",
-        upload_request_id: body?.request_id as string | undefined,
-        job_id: body?.job_id as string | undefined,
+        status: !ok ? "failed" : scheduledDate ? "pending" : "success",
+        upload_request_id: requestId,
+        job_id: ok ? jobId : undefined,
         error: errorText,
       });
     } catch (e) {

@@ -5,6 +5,7 @@ import { getPostStatuses } from "@/lib/post-log";
 import { listRenderedVideos } from "@/lib/render-store";
 import { getSettings } from "@/lib/settings";
 import { getTutorialSectionData } from "@/lib/tutorial-data";
+import { AnalyticsRefresher } from "../analytics-refresher";
 import { Notice, PageHeader } from "../ui";
 import { TutorialSection } from "../tutorial-section";
 import { PostPanel } from "./panel";
@@ -58,6 +59,7 @@ export default async function PostPage() {
       />
 
       <TutorialSection offer={tutorialData.offer} media={tutorialData.media} accounts={tutorialData.accounts} posts={tutorialData.posts} />
+      {dbReady() && <AnalyticsRefresher />}
       {dbReady() && <TutorialRefresher />}
     </>
   );
