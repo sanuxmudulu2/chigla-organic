@@ -231,7 +231,8 @@ export function PostPanel({
     <>
       <Card title="Active offer">
         <p className="mb-3 text-sm text-stone-500">
-          Which Clips/&lt;name&gt; folder in Drive this page renders from, and whose hashtags apply.
+          Whose hashtags apply, and which Clips/Tutorial/&lt;name&gt; folder the Tutorial section below uses - the 5
+          clips themselves are shared, straight from the Clips folder.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           {offers.length > 0 ? (
@@ -263,8 +264,8 @@ export function PostPanel({
 
       <Card title="Render today's videos">
         <p className="mb-4 text-base text-stone-600">
-          Adds the day&apos;s hook on top of one of <strong>{offer || "(no offer set)"}</strong>&apos;s 5 ready
-          clips per post. Safe to press again - it only makes what&apos;s still missing.
+          Adds the day&apos;s hook on top of one of the Clips folder&apos;s 5 ready clips per post. Safe to press
+          again - it only makes what&apos;s still missing.
         </p>
         <label className="mb-4 flex items-center gap-2 text-sm font-medium text-stone-700">
           Videos to create

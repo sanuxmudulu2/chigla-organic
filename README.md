@@ -10,9 +10,10 @@ day's hook text on top of clips that are already fully edited.
   posting schedule is tucked into a dropdown at the bottom.
 - **Accounts**: connect each Upload-Post profile's TikTok / Instagram / YouTube / Facebook accounts,
   its Facebook Page ID, and the slot number (1-5) it holds in the daily rotation.
-- **Post**: pick the active offer, add today's hook on top of each of its 5 ready clips, preview
-  each one, then send selected posts to chosen platforms and accounts (handy for resending a post
-  that failed on one account). Also posts and tracks each account's pinned tutorial post.
+- **Post**: pick the active offer (for hashtags and the Tutorial folder), add today's hook on top
+  of one of the Clips folder's 5 shared clips per post, preview each one, then send selected posts
+  to chosen platforms and accounts (handy for resending a post that failed on one account). Also
+  posts and tracks each account's pinned tutorial post.
 - **Text**: captions, hashtags and hooks (the on-screen text burned into the clips).
 - **Settings**: posting times and how far apart accounts post within a session.
 
@@ -30,17 +31,19 @@ Drive layout: one folder named `Clips`, shared with the service account:
 
 ```
 Clips/
-  Target/              exactly 5 ready-to-post clips for this offer - any filenames, already
-                        joined (entry/shopping/checkout or unboxing) with their audio baked in
-  Costco/
+  clip1.mp4            exactly 5 ready-to-post clips, any filenames, shared across every
+  clip2.mp4            offer - already joined (entry/shopping/checkout or unboxing) with
+  ...                  their audio baked in
   Tutorial/
     Target/             that offer's pinned-post media - all photos, or all videos
     Costco/
 ```
 
-Every offer's 5 clips are fully finished before they ever reach this project - nothing here joins
-footage or edits audio any more. The only per-video step left is burning in that slot's hook text
-(see "How Post works" below).
+The 5 clips sit directly in `Clips/` itself, not per offer - every offer uses the same 5. The
+active offer only decides which hashtags apply and which `Clips/Tutorial/<offer>` folder the
+Tutorial section uses. The clips are fully finished before they ever reach this project - nothing
+here joins footage or edits audio any more. The only per-video step left is burning in that slot's
+hook text (see "How Post works" below).
 
 ## How account slots work
 
@@ -56,8 +59,8 @@ for picking specific accounts per platform by hand - for a resend, a test, or a 
 ## How "Post" works
 
 Pick an offer, then press **Create videos**. For each of today's not-yet-made posts, the server
-picks one of that offer's 5 clips and this slot's hook - both rotate purely from the date, so a
-retry always lands on the exact same picks without any separate state to track:
+picks one of the Clips folder's 5 shared clips and this slot's hook - both rotate purely from the
+date, so a retry always lands on the exact same picks without any separate state to track:
 
 - **Clip**: `(account + session + day) % 5`, the same formula `lib/schedule.ts`'s `slotFor` uses
   for the schedule preview - each account gets a different clip within a session, and never the
@@ -73,6 +76,12 @@ package (`@ffmpeg-installer/ffmpeg`), so nothing needs installing beyond `npm in
 
 Posts always go out public - TikTok's `PUBLIC_TO_EVERYONE` and YouTube's `public`, hardcoded in
 `app/api/send/route.ts` (edit there if that ever needs to change).
+
+A post due more than a few minutes from now is submitted with Upload-Post's own scheduling
+(`scheduled_date`) instead of posting immediately, so a whole day's remaining sessions can be sent
+in one go without the dashboard needing to stay open - Upload-Post's own servers fire each one at
+its real time. It's logged "pending" with a `job_id` until `lib/post-log.ts`'s
+`resolveScheduledSends` (run alongside the analytics refresh below) confirms it actually went out.
 
 ## How the Home page's video stats work
 
@@ -90,25 +99,22 @@ one set of three per platform) and shows anything at Trending or above from the 
 ## How tutorial posts work
 
 Each account's pinned tutorial is tracked one row per (account, platform) in `tutorial_posts`.
-Posting (from the Post page's Tutorial card) picks a random photo or video from the active
-offer's `Clips/Tutorial/<offer>` folder - whichever kind is actually in there - uploads it, and
-records the result. TikTok, Instagram and Facebook only - YouTube has no equivalent of a pinned
-single-post. Pinning the result to the profile is a manual, one-off step in each platform's own
-app; there's no API for that on any of them.
+The Home and Post pages' Tutorials section lets you tick any account+platform cells and post to
+them - each posts a random photo or video, with a random caption ("Thank me later" / a heart /
+empty), from the active offer's `Clips/Tutorial/<offer>` folder (whichever media kind is actually
+in there). TikTok, Instagram and Facebook only - YouTube has no equivalent of a pinned single-post.
+Pinning the result to the profile is a manual, one-off step in each platform's own app; there's no
+API for that on any of them.
 
-While the Post page is open, an invisible refresher (`app/post/tutorial-refresher.tsx`, same idea
-as the Home page's analytics refresher) rechecks a few tutorial posts' analytics every couple of
-minutes. A post-analytics call that used to succeed and now errors is the best available signal
-that it was taken down - **this is a heuristic, not a certainty**: no platform exposes a real
-"is this still visible?" flag, and it's unconfirmed whether TikTok/Instagram/Facebook actually
-return a distinguishable error for a removed post (only documented for a different platform in
-Upload-Post's own docs). When it does flag one, a replacement is posted immediately and
-automatically. Worth keeping an eye on the Post page after it fires a few times for real, to see
-whether the heuristic is actually catching takedowns rather than transient API hiccups.
-
-Upload-Post can only unpublish a post via its API on YouTube and Facebook - TikTok and Instagram
-have no delete endpoint at all, so a flagged post there can only be removed by hand in-app; this
-project doesn't attempt to delete anything automatically on any platform.
+While a page with the Tutorials section is open, an invisible refresher
+(`app/post/tutorial-refresher.tsx`) rechecks a few tutorial posts every couple of minutes, two
+ways: a post-analytics call that used to succeed and now errors, or the account's total post views
+climbing without any matching growth in the tutorial's own views. Either marks it "flagged" -
+**a heuristic, not a certainty**, since no platform exposes a real "is this still visible?" flag.
+Flagging doesn't auto-repost: pinning, privatizing an old post and deleting are all manual,
+in-app steps on every one of these platforms (Upload-Post can only unpublish via its API on
+YouTube and Facebook - TikTok and Instagram have no delete endpoint at all), so you handle a
+flagged one by hand, then tick it again in the Tutorials section to track the replacement.
 
 ## Running
 

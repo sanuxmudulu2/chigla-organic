@@ -107,10 +107,11 @@ async function findNamedFolder(envVar: string, name: string): Promise<{ id: stri
 }
 
 // ---- Clips ----
-// Layout: one folder named "Clips", one sub-folder per offer (e.g. "Target", "Costco"), each
-// holding exactly 5 ready-to-post video clips (already edited together with their audio baked
-// in - nothing here joins or edits them, see lib/render.ts). A sibling "Tutorial" sub-folder
-// holds one sub-folder per offer for that offer's pinned-post media (see listOfferTutorialMedia).
+// Layout: one folder named "Clips", holding the 5 ready-to-post video clips directly (already
+// edited together with their audio baked in - nothing here joins or edits them, see
+// lib/render.ts) - shared across every offer, not per-offer. A "Tutorial" sub-folder holds one
+// sub-folder per offer for that offer's pinned-post media (see listOfferTutorialMedia); offers
+// otherwise only affect which hashtags apply, not which clips get used.
 export const findClipsRoot = () => findNamedFolder("GOOGLE_CLIPS_FOLDER_ID", "Clips");
 
 async function clipsSubFolders(): Promise<{ id: string; name: string }[]> {
@@ -118,7 +119,10 @@ async function clipsSubFolders(): Promise<{ id: string; name: string }[]> {
   return list(`'${root.id}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
 }
 
-// The offer names available (the Clips folder's immediate sub-folders, minus "Tutorial").
+// The offer names available: Clips' own sub-folders (minus "Tutorial" itself) unioned with
+// Tutorial's sub-folders - an offer shows up as soon as either folder for it exists. In the
+// common case there's no per-offer clips folder at all (clips are shared, see listClips), so
+// this is really just Tutorial's sub-folder list, but the union keeps it working either way.
 export async function listOfferNames(): Promise<string[]> {
   const folders = await clipsSubFolders();
   const tutorialRoot = folders.find((f) => f.name.trim().toLowerCase() === "tutorial");
@@ -131,13 +135,12 @@ export async function listOfferNames(): Promise<string[]> {
   return [...names].sort((a, b) => natural(a, b));
 }
 
-// The clips ready to post for one offer - whatever videos sit directly in Clips/<offer>, in no
-// particular naming scheme (the rotation in lib/render.ts just indexes into this list).
-export async function listOfferClips(offerName: string): Promise<DriveVideo[]> {
-  const folders = await clipsSubFolders();
-  const folder = folders.find((f) => f.name.trim().toLowerCase() === offerName.trim().toLowerCase());
-  if (!folder) throw new Error(`No "${offerName}" folder inside Clips`);
-  const files = await list(`'${folder.id}' in parents and trashed=false`);
+// The 5 ready-to-post clips, shared across every offer - whatever videos sit directly inside
+// Clips/ itself (not in any sub-folder), in no particular naming scheme (the rotation in
+// lib/render.ts just indexes into this list).
+export async function listClips(): Promise<DriveVideo[]> {
+  const root = await findClipsRoot();
+  const files = await list(`'${root.id}' in parents and trashed=false`);
   return files.filter((f) => f.mimeType.startsWith("video/")).sort((a, b) => natural(a.name, b.name));
 }
 

@@ -1,15 +1,16 @@
-// Orchestrates the render step: for each not-yet-made post today, pick one of the active offer's
-// 5 ready-made clips (already edited and scored with audio by hand - nothing here joins or edits
-// footage any more) and this slot's hook, draw the hook text on top with ffmpeg, upload the
-// result to Vercel Blob, and record it. See lib/scene-pick.ts (hook rotation), lib/ffmpeg.ts (the
-// overlay) and lib/text-overlay.ts (the hook text image).
+// Orchestrates the render step: for each not-yet-made post today, pick one of the Clips folder's
+// 5 shared, ready-made clips (already edited and scored with audio by hand - nothing here joins
+// or edits footage any more; the active offer only decides which hashtags apply, not which clips
+// get used) and this slot's hook, draw the hook text on top with ffmpeg, upload the result to
+// Vercel Blob, and record it. See lib/scene-pick.ts (hook rotation), lib/ffmpeg.ts (the overlay)
+// and lib/text-overlay.ts (the hook text image).
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { put } from "@vercel/blob";
 import { DEFAULT_SCHEDULE } from "./config.ts";
 import { listHooks } from "./content.ts";
-import { downloadFile, listOfferClips } from "./drive.ts";
+import { downloadFile, listClips } from "./drive.ts";
 import { buildOverlayArgs, runFfmpeg } from "./ffmpeg.ts";
 import { listRenderedVideos, upsertRenderedVideo } from "./render-store.ts";
 import { hookIndexFor } from "./scene-pick.ts";
@@ -40,8 +41,8 @@ export async function renderToday(
   const sessions = sessionTimes.length;
   const totalSlots = accounts * sessions;
 
-  const [clips, hooks, existing] = await Promise.all([listOfferClips(offer), listHooks(), listRenderedVideos(date)]);
-  if (clips.length === 0) throw new Error(`No clips in the "${offer}" folder inside Clips`);
+  const [clips, hooks, existing] = await Promise.all([listClips(), listHooks(), listRenderedVideos(date)]);
+  if (clips.length === 0) throw new Error("No clips found directly inside the Clips folder");
   const activeHooks = hooks.filter((h) => h.active);
   if (activeHooks.length === 0) throw new Error('No hooks yet - paste some in on the Text page');
 
