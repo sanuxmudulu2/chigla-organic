@@ -10,6 +10,15 @@ const HEIGHT = 1920;
 const FONT_PATH = path.join(process.cwd(), "assets", "fonts", "Anton-Regular.ttf");
 const FONT_FAMILY = "Chigla Hook";
 
+const TARGET_LINES = 3; // always wrap to at least this many lines, even short hooks
+const MAX_LINES = 4;
+const FULL_WIDTH = WIDTH - 160;
+const MIN_WIDTH = WIDTH * 0.08; // narrowest we'll wrap to while hunting for 3 lines - needs to go
+// this low so a short, few-word hook (where even two words together are narrower than a generous
+// floor) can still be forced onto separate lines; wrapLines never splits a single word, so an
+// arbitrarily narrow width is always safe, never truncates or infinite-loops.
+const WIDTH_STEP = 2;
+
 let fontRegistered = false;
 function ensureFont() {
   if (!fontRegistered) {
@@ -36,6 +45,22 @@ function wrapLines(ctx: SKRSContext2D, text: string, maxWidth: number): string[]
   return lines;
 }
 
+// Narrowing the wrap width only ever increases the line count, so this looks for the widest
+// width (starting from FULL_WIDTH) that still reaches TARGET_LINES - the least narrowing needed.
+// A hook that already wraps to 3+ lines at full width is left alone; a short one that would
+// otherwise sit on 1-2 wide lines gets squeezed onto 3 narrower ones instead, so it doesn't reach
+// as close to TikTok's own right-side UI (profile/like/comment icons) as a wide line would.
+function wrapToTargetLines(ctx: SKRSContext2D, text: string): string[] {
+  const atFullWidth = wrapLines(ctx, text, FULL_WIDTH);
+  if (atFullWidth.length >= TARGET_LINES) return atFullWidth;
+
+  for (let w = FULL_WIDTH - WIDTH_STEP; w >= MIN_WIDTH; w -= WIDTH_STEP) {
+    const candidate = wrapLines(ctx, text, w);
+    if (candidate.length >= TARGET_LINES) return candidate;
+  }
+  return wrapLines(ctx, text, MIN_WIDTH);
+}
+
 // Renders `text` as white, bold, word-wrapped lines with a black outline (no background box),
 // vertically and horizontally centered, on a transparent 1080x1920 PNG, returned as bytes ready
 // to write to disk.
@@ -43,13 +68,12 @@ export function renderHookImage(text: string): Buffer {
   ensureFont();
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext("2d");
-  const fontSize = 72;
+  const fontSize = 60;
   const lineHeight = fontSize * 1.25;
-  const maxTextWidth = WIDTH - 160;
 
   ctx.font = `${fontSize}px "${FONT_FAMILY}"`;
   ctx.textBaseline = "alphabetic";
-  const lines = wrapLines(ctx, text.trim() || " ", maxTextWidth).slice(0, 4);
+  const lines = wrapToTargetLines(ctx, text.trim() || " ").slice(0, MAX_LINES);
 
   const blockHeight = lines.length * lineHeight;
   const top = (HEIGHT - blockHeight) / 2;
