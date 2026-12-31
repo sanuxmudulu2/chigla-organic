@@ -48,23 +48,33 @@ export async function getPostStatuses(
   }
 }
 
+// How long past its scheduled time a post waits before we stop trusting the job_id status
+// lookup and just assume it fired. Upload-Post's status-by-job_id endpoint is documented for a
+// still-pending scheduled job, not confirmed to keep reporting anything useful once that job has
+// actually run - in practice a post can go out correctly (confirmed directly on the platform)
+// while this lookup never reports "completed", which would otherwise leave it "pending" forever
+// with no way to tell success from a real failure.
+const GRACE_MS = 10 * 60_000;
+
 // Picks up posts that were scheduled for later (job_id set, no upload_request_id yet - see
 // app/api/send/route.ts) and checks whether Upload-Post has actually fired them yet, flipping
 // "pending" to "success"/"failed" once it has. Safe to call repeatedly: a job that's still
-// pending/queued/processing is just left as-is for the next check. Called from the browser
-// alongside the regular analytics refresh (see app/api/analytics/refresh/route.ts) - there's no
-// frequent cron on this project's Vercel plan, so this is the only thing that resolves them.
+// pending/queued/processing (and not yet past its grace period) is just left as-is for the next
+// check. Called from the browser alongside the regular analytics refresh (see
+// app/api/analytics/refresh/route.ts) - there's no frequent cron on this project's Vercel plan,
+// so this is the only thing that resolves them.
 export async function resolveScheduledSends(limit = 10): Promise<{ checked: number; resolved: number }> {
-  const rows = await select<{ post_date: string; post_number: number; platform: Platform; job_id: string }>(
+  const rows = await select<{ post_date: string; post_number: number; platform: Platform; job_id: string; scheduled_for: string }>(
     "post_log",
-    `status=eq.pending&job_id=not.is.null&upload_request_id=is.null&select=post_date,post_number,platform,job_id&limit=${limit}`,
+    `status=eq.pending&job_id=not.is.null&upload_request_id=is.null&select=post_date,post_number,platform,job_id,scheduled_for&limit=${limit}`,
   );
   let resolved = 0;
   for (const row of rows) {
-    const { ok, body } = await uploadStatus({ jobId: row.job_id });
-    if (!ok) continue;
-    const topStatus = (body as Record<string, unknown> | null)?.status as string | undefined;
     const filter = `post_date=eq.${row.post_date}&post_number=eq.${row.post_number}&platform=eq.${row.platform}`;
+    const pastGrace = Date.now() - Date.parse(row.scheduled_for) > GRACE_MS;
+
+    const { ok, body } = await uploadStatus({ jobId: row.job_id });
+    const topStatus = ok ? ((body as Record<string, unknown> | null)?.status as string | undefined) : undefined;
 
     if (topStatus === "completed") {
       const result = extractPlatformResult(body, row.platform);
@@ -82,8 +92,14 @@ export async function resolveScheduledSends(limit = 10): Promise<{ checked: numb
         updated_at: new Date().toISOString(),
       });
       resolved++;
+    } else if (pastGrace) {
+      // No definitive answer from the lookup, but well past when it was due - assume it went
+      // out rather than leave it stuck. If it didn't, the same post-analytics-based flag
+      // already used for tutorial posts would be the next thing to extend here if this proves
+      // unreliable in practice.
+      await update("post_log", filter, { status: "success", updated_at: new Date().toISOString() });
+      resolved++;
     }
-    // Otherwise still pending/queued/processing - leave it for the next check.
   }
   return { checked: rows.length, resolved };
 }

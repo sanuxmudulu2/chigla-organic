@@ -6,7 +6,7 @@ import type { TutorialAccount } from "@/lib/tutorial-data";
 import type { TutorialPost } from "@/lib/tutorial";
 import type { Platform } from "@/lib/uploadpost";
 import { Card } from "./ui";
-import { PLATFORM_STYLE, PlatformLogo } from "./platform-logos";
+import { PlatformLogo } from "./platform-logos";
 
 // YouTube has no pinned-single-post equivalent - see lib/tutorial.ts for why. Shown as a column
 // anyway (always a dash) so the table lines up with the rest of the dashboard's platform tables.
@@ -14,12 +14,16 @@ const TUTORIAL_PLATFORMS: Platform[] = ["tiktok", "instagram", "facebook"];
 const DISPLAY_PLATFORMS: Platform[] = ["tiktok", "instagram", "facebook", "youtube"];
 const LABEL: Record<Platform, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
 
-const STATUS: Record<TutorialPost["status"] | "none", { text: string; cls: string }> = {
-  none: { text: "No tutorial yet", cls: "bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-400" },
-  pending: { text: "Pending", cls: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200" },
-  success: { text: "Posted", cls: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200" },
-  failed: { text: "Failed", cls: "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300" },
-  flagged: { text: "Looks removed", cls: "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300" },
+// Each cell is colored by its own tutorial status, not a separate status pill - green once
+// posted, red if it failed or looks taken down, yellow while still pending, neutral if there's
+// never been one. The username is the label, so you can tell at a glance which account needs
+// attention without a slot number to cross-reference.
+const STATUS_CLS: Record<TutorialPost["status"] | "none", string> = {
+  none: "border-stone-300 text-stone-500 dark:border-stone-700 dark:text-stone-400",
+  pending: "border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200",
+  success: "border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200",
+  failed: "border-red-400 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300",
+  flagged: "border-red-400 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300",
 };
 
 const cellKey = (profile: string, platform: Platform) => `${profile}:${platform}`;
@@ -129,7 +133,8 @@ export function TutorialSection({
       <p className="mb-3 text-sm text-stone-600">
         A pinned-post explainer, picked at random from <strong>{offer}</strong>&apos;s Tutorial folder (
         {media.files.length} {media.kind}
-        {media.files.length === 1 ? "" : "s"} available). Tick any account+platform cells below, then post - pinning
+        {media.files.length === 1 ? "" : "s"} available). Each cell is colored by that account&apos;s tutorial status
+        (green posted, red failed/removed, yellow pending, grey never posted) - click to select, then post. Pinning
         and replacing a removed one are still manual, in-app steps (no platform exposes an API for either).
       </p>
       {error && <p className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
@@ -142,12 +147,11 @@ export function TutorialSection({
         <p className="text-sm text-stone-500">No accounts have a slot number yet - assign one on the Accounts page first.</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-stone-200">
-          <table className="w-full min-w-[560px] text-left text-sm">
+          <table className="w-full min-w-[480px] text-left text-sm">
             <thead>
               <tr className="border-b border-stone-200 text-stone-500">
-                <th className="px-4 py-3 font-semibold">Slot</th>
                 {DISPLAY_PLATFORMS.map((p) => (
-                  <th key={p} className="px-4 py-3 font-semibold">
+                  <th key={p} className="px-3 py-3 font-semibold">
                     <span className="inline-flex items-center gap-1.5">
                       <PlatformLogo platform={p} /> {LABEL[p]}
                     </span>
@@ -158,44 +162,46 @@ export function TutorialSection({
             <tbody>
               {slotted.map((a) => (
                 <tr key={a.profile} className="border-b border-stone-200 last:border-0">
-                  <td className="px-4 py-3 font-medium text-stone-700">{a.slot}</td>
                   {DISPLAY_PLATFORMS.map((p) => {
                     if (!TUTORIAL_PLATFORMS.includes(p))
                       return (
-                        <td key={p} className="px-4 py-3 text-stone-300" title="No pinned-post API on this platform">
+                        <td key={p} className="px-3 py-3 text-stone-300" title="No pinned-post API on this platform">
                           —
                         </td>
                       );
-                    if (!a.platforms[p]) return <td key={p} className="px-4 py-3 text-stone-300">—</td>;
+                    if (!a.platforms[p]) return <td key={p} className="px-3 py-3 text-stone-300">—</td>;
                     const row = byKey.get(cellKey(a.profile, p));
-                    const status = STATUS[row?.status ?? "none"];
+                    const status = row?.status ?? "none";
                     const key = cellKey(a.profile, p);
-                    const style = PLATFORM_STYLE[p];
                     const on = selected.has(key);
+                    const username = a.usernames[p] || a.profile;
                     return (
-                      <td key={p} className="px-4 py-3">
-                        <label className={`flex cursor-pointer items-start gap-2 rounded-lg border-2 p-2 ${on ? `${style.border} bg-stone-50 dark:bg-stone-800` : "border-transparent"}`}>
-                          <input type="checkbox" checked={on} disabled={busy} onChange={() => toggleCell(a.profile, p)} className="mt-0.5" />
-                          <span className="min-w-0 space-y-1">
-                            <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${status.cls}`}>{status.text}</span>
-                            {row && (row.last_views !== null || row.last_likes !== null) && (
-                              <span className="block text-xs text-stone-400">
-                                {row.last_views ?? 0} views · {row.last_likes ?? 0} likes
-                              </span>
-                            )}
-                            {row?.post_url && (
-                              <a
-                                href={row.post_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="block truncate text-xs text-indigo-600 hover:underline dark:text-indigo-400"
-                              >
-                                View post ↗
-                              </a>
-                            )}
-                          </span>
-                        </label>
+                      <td key={p} className="px-3 py-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleCell(a.profile, p)}
+                          disabled={busy}
+                          className={`w-full rounded-lg border-2 px-2.5 py-2 text-left transition disabled:opacity-50 ${STATUS_CLS[status]} ${
+                            on ? "ring-2 ring-indigo-600 ring-offset-1 dark:ring-offset-stone-900" : ""
+                          }`}
+                        >
+                          <span className="block truncate text-sm font-semibold">{username}</span>
+                          {row && (row.last_views !== null || row.last_likes !== null) && (
+                            <span className="block text-xs opacity-75">
+                              {row.last_views ?? 0}v · {row.last_likes ?? 0}l
+                            </span>
+                          )}
+                        </button>
+                        {row?.post_url && (
+                          <a
+                            href={row.post_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1 block truncate text-xs text-indigo-600 hover:underline dark:text-indigo-400"
+                          >
+                            View post ↗
+                          </a>
+                        )}
                       </td>
                     );
                   })}
