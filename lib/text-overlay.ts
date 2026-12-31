@@ -10,14 +10,9 @@ const HEIGHT = 1920;
 const FONT_PATH = path.join(process.cwd(), "assets", "fonts", "Anton-Regular.ttf");
 const FONT_FAMILY = "Chigla Hook";
 
-const TARGET_LINES = 3; // always wrap to at least this many lines, even short hooks
+const TARGET_LINES = 3; // wrap to at least this many lines, even a short hook
 const MAX_LINES = 4;
 const FULL_WIDTH = WIDTH - 160;
-const MIN_WIDTH = WIDTH * 0.08; // narrowest we'll wrap to while hunting for 3 lines - needs to go
-// this low so a short, few-word hook (where even two words together are narrower than a generous
-// floor) can still be forced onto separate lines; wrapLines never splits a single word, so an
-// arbitrarily narrow width is always safe, never truncates or infinite-loops.
-const WIDTH_STEP = 2;
 
 let fontRegistered = false;
 function ensureFont() {
@@ -27,7 +22,8 @@ function ensureFont() {
   }
 }
 
-// Breaks `text` into lines that each fit within `maxWidth` at the given font size.
+// Greedily fills each line up to maxWidth before wrapping - used only to measure how many lines
+// the text actually needs at full width, not for the lines we render (see balancedLines).
 function wrapLines(ctx: SKRSContext2D, text: string, maxWidth: number): string[] {
   const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
@@ -45,20 +41,52 @@ function wrapLines(ctx: SKRSContext2D, text: string, maxWidth: number): string[]
   return lines;
 }
 
-// Narrowing the wrap width only ever increases the line count, so this looks for the widest
-// width (starting from FULL_WIDTH) that still reaches TARGET_LINES - the least narrowing needed.
-// A hook that already wraps to 3+ lines at full width is left alone; a short one that would
-// otherwise sit on 1-2 wide lines gets squeezed onto 3 narrower ones instead, so it doesn't reach
-// as close to TikTok's own right-side UI (profile/like/comment icons) as a wide line would.
-function wrapToTargetLines(ctx: SKRSContext2D, text: string): string[] {
-  const atFullWidth = wrapLines(ctx, text, FULL_WIDTH);
-  if (atFullWidth.length >= TARGET_LINES) return atFullWidth;
+// Splits `words` into exactly `n` lines (fewer if there aren't enough words to fill them),
+// balancing each line's actual rendered pixel width as evenly as possible - not just an equal
+// word count, since one long word can outweigh several short ones. Recomputes the fair share of
+// the remaining width over the remaining lines at each step (rather than a single fixed target),
+// so earlier lines don't get greedily over-stuffed and leave the last line nearly empty.
+function balancedLines(ctx: SKRSContext2D, words: string[], n: number): string[] {
+  if (words.length <= n) return [...words];
+  const spaceWidth = ctx.measureText(" ").width;
+  const widths = words.map((w) => ctx.measureText(w).width);
 
-  for (let w = FULL_WIDTH - WIDTH_STEP; w >= MIN_WIDTH; w -= WIDTH_STEP) {
-    const candidate = wrapLines(ctx, text, w);
-    if (candidate.length >= TARGET_LINES) return candidate;
+  const lines: string[] = [];
+  let i = 0;
+  for (let lineIndex = 0; lineIndex < n; lineIndex++) {
+    const linesLeft = n - lineIndex;
+    const wordsLeft = words.length - i;
+    if (linesLeft === 1 || wordsLeft <= linesLeft) {
+      const take = linesLeft === 1 ? wordsLeft : 1;
+      lines.push(words.slice(i, i + take).join(" "));
+      i += take;
+      continue;
+    }
+
+    let remainingWidth = 0;
+    for (let k = i; k < words.length; k++) remainingWidth += widths[k] + (k > i ? spaceWidth : 0);
+    const target = remainingWidth / linesLeft;
+
+    let currentWidth = widths[i];
+    let j = i + 1;
+    while (j < words.length && words.length - j > linesLeft - 1 && currentWidth + spaceWidth + widths[j] <= target) {
+      currentWidth += spaceWidth + widths[j];
+      j++;
+    }
+    lines.push(words.slice(i, j).join(" "));
+    i = j;
   }
-  return wrapLines(ctx, text, MIN_WIDTH);
+  return lines;
+}
+
+// How many lines to split `text` into (at least TARGET_LINES, more only if the text genuinely
+// needs it at full width, capped at MAX_LINES), then the actual balanced split for that count.
+function hookLines(ctx: SKRSContext2D, text: string): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [""];
+  const naturalCount = wrapLines(ctx, text, FULL_WIDTH).length;
+  const targetCount = Math.min(MAX_LINES, Math.max(TARGET_LINES, naturalCount));
+  return balancedLines(ctx, words, targetCount);
 }
 
 // Renders `text` as white, bold, word-wrapped lines with a black outline (no background box),
@@ -73,7 +101,7 @@ export function renderHookImage(text: string): Buffer {
 
   ctx.font = `${fontSize}px "${FONT_FAMILY}"`;
   ctx.textBaseline = "alphabetic";
-  const lines = wrapToTargetLines(ctx, text.trim() || " ").slice(0, MAX_LINES);
+  const lines = hookLines(ctx, text.trim() || " ");
 
   const blockHeight = lines.length * lineHeight;
   const top = (HEIGHT - blockHeight) / 2;
