@@ -225,6 +225,33 @@ export function PostPanel({
     }
   }
 
+  // Manual trigger for the same check the background refresher runs every ~90s (see
+  // app/analytics-refresher.tsx) - shows the raw result directly instead of waiting and hoping,
+  // so a stuck status or missing views can actually be diagnosed instead of guessed at.
+  const [checkBusy, setCheckBusy] = useState(false);
+  const [checkResult, setCheckResult] = useState<string | null>(null);
+
+  async function checkNow() {
+    setCheckBusy(true);
+    setCheckResult(null);
+    try {
+      const res = await fetch("/api/analytics/refresh", { method: "POST" });
+      const text = await res.text();
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = text;
+      }
+      setCheckResult(`HTTP ${res.status}: ${JSON.stringify(body)}`);
+      if (res.ok) router.refresh();
+    } catch (e) {
+      setCheckResult((e as Error).message);
+    } finally {
+      setCheckBusy(false);
+    }
+  }
+
   const slots = Array.from({ length: totalSlots }, (_, i) => i + 1);
 
   return (
@@ -407,15 +434,25 @@ export function PostPanel({
       <Card
         title={`Posts (${selected.size} / ${totalSlots} selected)`}
         action={
-          <button
-            onClick={() => setConfirmOpen(true)}
-            disabled={selectedReady.length === 0}
-            className="rounded-full border border-red-300 px-4 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:hover:bg-transparent dark:border-red-900 dark:hover:bg-red-950/30"
-          >
-            Delete {selectedReady.length}
-          </button>
+          <div className="flex gap-2">
+            <button onClick={checkNow} disabled={checkBusy} className={secondary}>
+              {checkBusy ? "Checking..." : "Check status now"}
+            </button>
+            <button
+              onClick={() => setConfirmOpen(true)}
+              disabled={selectedReady.length === 0}
+              className="rounded-full border border-red-300 px-4 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:hover:bg-transparent dark:border-red-900 dark:hover:bg-red-950/30"
+            >
+              Delete {selectedReady.length}
+            </button>
+          </div>
         }
       >
+        {checkResult && (
+          <p className="mb-3 break-all rounded-xl bg-stone-100 p-3 font-mono text-xs text-stone-700 dark:bg-stone-800 dark:text-stone-300">
+            {checkResult}
+          </p>
+        )}
         <div className="mb-3 flex gap-2">
           <button onClick={() => setSelected(new Set(videos.map((v) => v.post_number)))} className={secondary}>
             Select all ready

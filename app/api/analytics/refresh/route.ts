@@ -14,7 +14,12 @@ export async function POST() {
   const sinceDate = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
   try {
     const [analytics, scheduled] = await Promise.all([refreshStalePostAnalytics(sinceDate), resolveScheduledSends()]);
-    return NextResponse.json({ ...analytics, scheduledResolved: scheduled.resolved });
+    return NextResponse.json({
+      ...analytics,
+      scheduledChecked: scheduled.checked,
+      scheduledResolved: scheduled.resolved,
+      scheduledDebug: scheduled.debug,
+    });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

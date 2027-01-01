@@ -67,14 +67,21 @@ const POST_DELAY_BUFFER_MS = 2 * 60_000;
 // version of this function settled that way) purely to keep trying the id backfill.
 //
 // Safe to call repeatedly. Each row is handled independently so one bad lookup can't block the
-// rest of the batch.
-export async function resolveScheduledSends(limit = 20): Promise<{ checked: number; resolved: number }> {
+// rest of the batch. `debug` carries a short trace per row (capped) so a stuck case can actually
+// be diagnosed from the Post page's "Check status now" button instead of guessed at blind.
+export async function resolveScheduledSends(limit = 20): Promise<{ checked: number; resolved: number; debug: string[] }> {
   const rows = await select<{ post_date: string; post_number: number; platform: Platform; job_id: string; scheduled_for: string; status: PostStatus }>(
     "post_log",
     `status=in.(pending,success)&job_id=not.is.null&upload_request_id=is.null&select=post_date,post_number,platform,job_id,scheduled_for,status&limit=${limit}`,
   );
   let resolved = 0;
+  const debug: string[] = [];
+  const trace = (s: string) => {
+    if (debug.length < 8) debug.push(s);
+  };
+
   for (const row of rows) {
+    const tag = `post${row.post_number}|${row.platform}`;
     const filter = `post_date=eq.${row.post_date}&post_number=eq.${row.post_number}&platform=eq.${row.platform}`;
 
     let requestId: string | undefined;
@@ -84,8 +91,9 @@ export async function resolveScheduledSends(limit = 20): Promise<{ checked: numb
       const match = ok ? history.find((h) => h.platform === row.platform) : undefined;
       if (match?.request_id) requestId = match.request_id;
       if (match && !match.success) explicitFailure = match.error_message ?? "Reported failed by Upload History";
-    } catch {
-      // Best-effort only - no id or failure signal recovered this round, try again next time.
+      trace(`${tag}: history ok=${ok} rows=${history.length} match=${Boolean(match)} request_id=${requestId ?? "none"}`);
+    } catch (e) {
+      trace(`${tag}: history lookup threw: ${(e as Error).message}`);
     }
 
     try {
@@ -106,10 +114,12 @@ export async function resolveScheduledSends(limit = 20): Promise<{ checked: numb
           updated_at: new Date().toISOString(),
         });
         resolved++;
+      } else {
+        trace(`${tag}: still within the ${POST_DELAY_BUFFER_MS / 60_000}min buffer past its scheduled time`);
       }
-    } catch {
-      // DB write hiccup - leave this row for the next pass.
+    } catch (e) {
+      trace(`${tag}: DB update threw: ${(e as Error).message}`);
     }
   }
-  return { checked: rows.length, resolved };
+  return { checked: rows.length, resolved, debug };
 }
