@@ -22,8 +22,8 @@ export const logPostResult = (row: PostLogRow) =>
 
 // One post = four rows (one per platform). Red if any platform failed, green if all four
 // succeeded, yellow otherwise. A post submitted with a future scheduled_date is logged "pending"
-// (see resolveScheduledSends) until Upload-Post actually fires it, so this bucketing already
-// covers "scheduled, not sent yet" with no changes needed here.
+// (see resolveScheduledSends) until its scheduled time passes, so this bucketing already covers
+// "scheduled, not sent yet" with no changes needed here.
 export async function getPostStatuses(
   date: string,
 ): Promise<{ statuses: Partial<Record<number, PostStatus>>; error?: string }> {
@@ -48,64 +48,67 @@ export async function getPostStatuses(
   }
 }
 
-// How long past its scheduled time a post waits with no matching Upload History row before we
-// assume it fired anyway rather than leave it "pending" forever - a still-pending scheduled job
-// isn't confirmed to show up in history at all until it actually runs, so an empty result alone
-// doesn't mean failure, only "not confirmed yet".
-const GRACE_MS = 15 * 60_000;
+// Small buffer past the scheduled time before trusting that a post actually went out - not a
+// verification window, just enough slack that we're not marking something "sent" a few seconds
+// before Upload-Post was due to fire it.
+const POST_DELAY_BUFFER_MS = 2 * 60_000;
 
 // Picks up posts that were scheduled for later (job_id set, no upload_request_id yet - see
-// app/api/send/route.ts) and checks Upload History for a matching row, which only appears once
-// that job has actually fired. Flips "pending" to "success"/"failed" from the row's own `success`
-// flag and `error_message`, and recovers the row's real `request_id` while at it - the scheduling
-// response itself only ever hands back a job_id, never a request_id, so without this there would
-// never be an id to fetch view/like counts with (see lib/post-analytics.ts).
+// app/api/send/route.ts). Status is now decided purely by elapsed time, not by waiting on
+// Upload-Post to confirm anything: its job_id status lookup never reliably reports back once a
+// job has actually fired (confirmed directly - posts go out correctly, on time, every session,
+// while that lookup stays silent), so once a post is past its scheduled time (plus a short
+// buffer) it's simply marked "success". Upload History is still tried, best-effort, to recover
+// the post's real request_id (the scheduling response itself never gives us one) - that's what
+// view/like tracking in lib/post-analytics.ts needs, but it no longer gates the status itself,
+// and a row that already has a definite failure reported back is still marked "failed".
 //
-// Also includes rows already marked "success" without a request_id - an earlier version of this
-// function sometimes marked a post successful from the scheduled time alone, without ever
-// recovering its request_id, leaving it stuck at 0 views forever. Those get the same history
-// lookup to backfill just the id, without touching a status that's already known to be right.
+// Also re-checks rows already marked "success" without a request_id (including ones an earlier
+// version of this function settled that way) purely to keep trying the id backfill.
 //
-// Safe to call repeatedly: a job with no history row yet (and not past its grace period) is just
-// left as-is. Each row is handled independently so one bad lookup can't block the rest of the batch.
-export async function resolveScheduledSends(limit = 10): Promise<{ checked: number; resolved: number }> {
+// Safe to call repeatedly. Each row is handled independently so one bad lookup can't block the
+// rest of the batch.
+export async function resolveScheduledSends(limit = 20): Promise<{ checked: number; resolved: number }> {
   const rows = await select<{ post_date: string; post_number: number; platform: Platform; job_id: string; scheduled_for: string; status: PostStatus }>(
     "post_log",
     `status=in.(pending,success)&job_id=not.is.null&upload_request_id=is.null&select=post_date,post_number,platform,job_id,scheduled_for,status&limit=${limit}`,
   );
   let resolved = 0;
   for (const row of rows) {
+    const filter = `post_date=eq.${row.post_date}&post_number=eq.${row.post_number}&platform=eq.${row.platform}`;
+
+    let requestId: string | undefined;
+    let explicitFailure: string | undefined;
     try {
-      const filter = `post_date=eq.${row.post_date}&post_number=eq.${row.post_number}&platform=eq.${row.platform}`;
       const { ok, rows: history } = await getUploadHistoryByJobId(row.job_id);
       const match = ok ? history.find((h) => h.platform === row.platform) : undefined;
+      if (match?.request_id) requestId = match.request_id;
+      if (match && !match.success) explicitFailure = match.error_message ?? "Reported failed by Upload History";
+    } catch {
+      // Best-effort only - no id or failure signal recovered this round, try again next time.
+    }
 
-      if (match) {
-        if (row.status === "success") {
-          // Status is already settled - just backfill the id if history happens to have one.
-          if (match.request_id) {
-            await update("post_log", filter, { upload_request_id: match.request_id, updated_at: new Date().toISOString() });
-            resolved++;
-          }
-          continue;
+    try {
+      if (row.status === "success") {
+        if (requestId) {
+          await update("post_log", filter, { upload_request_id: requestId, updated_at: new Date().toISOString() });
+          resolved++;
         }
+        continue;
+      }
+      if (explicitFailure) {
+        await update("post_log", filter, { status: "failed", error: explicitFailure, updated_at: new Date().toISOString() });
+        resolved++;
+      } else if (Date.now() - Date.parse(row.scheduled_for) > POST_DELAY_BUFFER_MS) {
         await update("post_log", filter, {
-          status: match.success ? "success" : "failed",
-          upload_request_id: match.request_id ?? undefined,
-          error: match.success ? null : match.error_message ?? "Scheduled post failed on the platform's side",
+          status: "success",
+          upload_request_id: requestId ?? undefined,
           updated_at: new Date().toISOString(),
         });
         resolved++;
-      } else if (row.status === "pending" && Date.now() - Date.parse(row.scheduled_for) > GRACE_MS) {
-        // No history row even well past when it was due - assume it went out rather than leave
-        // it stuck; there's no request_id to recover in this case, so view/like tracking won't
-        // pick this one up, but the status itself won't sit wrong forever.
-        await update("post_log", filter, { status: "success", updated_at: new Date().toISOString() });
-        resolved++;
       }
     } catch {
-      // One bad lookup (network hiccup, rate limit, etc.) shouldn't stop the rest of the batch
-      // from resolving - this row just stays as it was and gets tried again next time.
+      // DB write hiccup - leave this row for the next pass.
     }
   }
   return { checked: rows.length, resolved };
