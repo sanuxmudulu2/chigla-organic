@@ -64,26 +64,29 @@ export async function debugTodayRows(date: string): Promise<string[]> {
 // before Upload-Post was due to fire it.
 const POST_DELAY_BUFFER_MS = 2 * 60_000;
 
-// Picks up posts that were scheduled for later (job_id set, no upload_request_id yet - see
-// app/api/send/route.ts). Status is now decided purely by elapsed time, not by waiting on
-// Upload-Post to confirm anything: its job_id status lookup never reliably reports back once a
-// job has actually fired (confirmed directly - posts go out correctly, on time, every session,
-// while that lookup stays silent), so once a post is past its scheduled time (plus a short
-// buffer) it's simply marked "success". Upload History is still tried, best-effort, to recover
-// the post's real request_id (the scheduling response itself never gives us one) - that's what
-// view/like tracking in lib/post-analytics.ts needs, but it no longer gates the status itself,
-// and a row that already has a definite failure reported back is still marked "failed".
+// Picks up posts that were scheduled for later (job_id set - see app/api/send/route.ts) and still
+// logged "pending". Status is decided purely by elapsed time, not by waiting on Upload-Post to
+// confirm anything: its job_id status lookup never reliably reports back once a job has actually
+// fired (confirmed directly - posts go out correctly, on time, every session, while that lookup
+// stays silent), so once a post is past its scheduled time (plus a short buffer) it's simply
+// marked "success".
 //
-// Also re-checks rows already marked "success" without a request_id (including ones an earlier
-// version of this function settled that way) purely to keep trying the id backfill.
+// Upload-Post's scheduling response hands back a request_id up front alongside job_id (see
+// app/api/send/route.ts), so it's normally already on the row by the time this runs - this
+// function previously required upload_request_id to still be null before it would even look at a
+// row, which meant it could never pick up the very rows it was meant to resolve: they sat
+// "pending" forever no matter how much time passed, and view/like tracking (which only looks at
+// "success" rows - see lib/post-analytics.ts) never started either. Upload History is now only
+// consulted as a fallback, for the rare row that somehow has no request_id yet, to try to recover
+// one or catch an explicit reported failure.
 //
 // Safe to call repeatedly. Each row is handled independently so one bad lookup can't block the
 // rest of the batch. `debug` carries a short trace per row (capped) so a stuck case can actually
 // be diagnosed from the Post page's "Check status now" button instead of guessed at blind.
 export async function resolveScheduledSends(limit = 20): Promise<{ checked: number; resolved: number; debug: string[] }> {
-  const rows = await select<{ post_date: string; post_number: number; platform: Platform; job_id: string; scheduled_for: string; status: PostStatus }>(
+  const rows = await select<{ post_date: string; post_number: number; platform: Platform; job_id: string; scheduled_for: string; upload_request_id: string | null }>(
     "post_log",
-    `status=in.(pending,success)&job_id=not.is.null&upload_request_id=is.null&select=post_date,post_number,platform,job_id,scheduled_for,status&limit=${limit}`,
+    `status=eq.pending&job_id=not.is.null&select=post_date,post_number,platform,job_id,scheduled_for,upload_request_id&limit=${limit}`,
   );
   let resolved = 0;
   const debug: string[] = [];
@@ -95,39 +98,32 @@ export async function resolveScheduledSends(limit = 20): Promise<{ checked: numb
     const tag = `post${row.post_number}|${row.platform}`;
     const filter = `post_date=eq.${row.post_date}&post_number=eq.${row.post_number}&platform=eq.${row.platform}`;
 
-    let requestId: string | undefined;
+    if (Date.now() - Date.parse(row.scheduled_for) <= POST_DELAY_BUFFER_MS) {
+      trace(`${tag}: still within the ${POST_DELAY_BUFFER_MS / 60_000}min buffer past its scheduled time`);
+      continue;
+    }
+
+    let requestId = row.upload_request_id ?? undefined;
     let explicitFailure: string | undefined;
-    try {
-      const { ok, rows: history } = await getUploadHistoryByJobId(row.job_id);
-      const match = ok ? history.find((h) => h.platform === row.platform) : undefined;
-      if (match?.request_id) requestId = match.request_id;
-      if (match && !match.success) explicitFailure = match.error_message ?? "Reported failed by Upload History";
-      trace(`${tag}: history ok=${ok} rows=${history.length} match=${Boolean(match)} request_id=${requestId ?? "none"}`);
-    } catch (e) {
-      trace(`${tag}: history lookup threw: ${(e as Error).message}`);
+    if (!requestId) {
+      try {
+        const { ok, rows: history } = await getUploadHistoryByJobId(row.job_id);
+        const match = ok ? history.find((h) => h.platform === row.platform) : undefined;
+        if (match?.request_id) requestId = match.request_id;
+        if (match && !match.success) explicitFailure = match.error_message ?? "Reported failed by Upload History";
+        trace(`${tag}: no request_id yet, history ok=${ok} rows=${history.length} match=${Boolean(match)} recovered=${requestId ?? "none"}`);
+      } catch (e) {
+        trace(`${tag}: history lookup threw: ${(e as Error).message}`);
+      }
     }
 
     try {
-      if (row.status === "success") {
-        if (requestId) {
-          await update("post_log", filter, { upload_request_id: requestId, updated_at: new Date().toISOString() });
-          resolved++;
-        }
-        continue;
-      }
       if (explicitFailure) {
         await update("post_log", filter, { status: "failed", error: explicitFailure, updated_at: new Date().toISOString() });
-        resolved++;
-      } else if (Date.now() - Date.parse(row.scheduled_for) > POST_DELAY_BUFFER_MS) {
-        await update("post_log", filter, {
-          status: "success",
-          upload_request_id: requestId ?? undefined,
-          updated_at: new Date().toISOString(),
-        });
-        resolved++;
       } else {
-        trace(`${tag}: still within the ${POST_DELAY_BUFFER_MS / 60_000}min buffer past its scheduled time`);
+        await update("post_log", filter, { status: "success", upload_request_id: requestId ?? undefined, updated_at: new Date().toISOString() });
       }
+      resolved++;
     } catch (e) {
       trace(`${tag}: DB update threw: ${(e as Error).message}`);
     }
