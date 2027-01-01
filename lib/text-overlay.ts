@@ -8,11 +8,12 @@ import path from "node:path";
 const WIDTH = 1080;
 const HEIGHT = 1920;
 // TikTok's own "Classic" caption style is Proxima Nova Semibold, which isn't freely licensable -
-// Montserrat ExtraBold is the commonly-used free stand-in (same even geometric strokes, same
-// weight in the ballpark) and is what this renders with. Bundled as a static instance (not the
-// variable font Google Fonts ships) since skia's font matching by CSS weight against a variable
-// font isn't reliable - see the instancing note in assets/fonts.
-const FONT_PATH = path.join(process.cwd(), "assets", "fonts", "Montserrat-ExtraBold.ttf");
+// Montserrat Bold is the commonly-used free stand-in and is what this renders with (ExtraBold was
+// tried first but read as visibly heavier/wider than native captions against a real reference).
+// Bundled as a static instance (not the variable font Google Fonts ships) since skia's font
+// matching by CSS weight against a variable font isn't reliable - see the instancing note in
+// assets/fonts.
+const FONT_PATH = path.join(process.cwd(), "assets", "fonts", "Montserrat-Bold.ttf");
 const FONT_FAMILY = "Chigla Hook";
 
 const TARGET_LINES = 3; // wrap to at least this many lines, even a short hook
@@ -124,7 +125,7 @@ export function renderHookImage(text: string): Buffer {
   // the default miter join instead throws sharp spikes off pointed letters (V, W, apostrophes) at
   // this stroke width, which read as "off" even with the right font. Round joins/caps keep the
   // outline hugging the glyph shapes instead.
-  ctx.lineWidth = fontSize * 0.2;
+  ctx.lineWidth = fontSize * 0.16;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.textAlign = "center";
