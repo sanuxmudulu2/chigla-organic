@@ -14,12 +14,19 @@ const TUTORIAL_PLATFORMS: Platform[] = ["tiktok", "instagram", "facebook"];
 const DISPLAY_PLATFORMS: Platform[] = ["tiktok", "instagram", "facebook", "youtube"];
 const LABEL: Record<Platform, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube", facebook: "Facebook" };
 
-// Each cell is colored by its own tutorial status, not a separate status pill - green once
-// posted, red if it failed or looks taken down, yellow while still pending, neutral if there's
-// never been one. The username is the label, so you can tell at a glance which account needs
-// attention without a slot number to cross-reference.
-const STATUS_CLS: Record<TutorialPost["status"] | "none", string> = {
-  none: "border-stone-300 text-stone-500 dark:border-stone-700 dark:text-stone-400",
+type Status = TutorialPost["status"] | "none";
+
+// Unselected, a cell is just the username in its status color - nothing else, so the table reads
+// clean at a glance. Selecting it (click) swaps in the fuller boxed look with stats and a link.
+const STATUS_TEXT_CLS: Record<Status, string> = {
+  none: "text-stone-500 dark:text-stone-400",
+  pending: "text-amber-600 dark:text-amber-400",
+  success: "text-emerald-600 dark:text-emerald-400",
+  failed: "text-red-600 dark:text-red-400",
+  flagged: "text-red-600 dark:text-red-400",
+};
+const STATUS_BOX_CLS: Record<Status, string> = {
+  none: "border-stone-300 bg-stone-50 text-stone-500 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-400",
   pending: "border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200",
   success: "border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200",
   failed: "border-red-400 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-950/40 dark:text-red-300",
@@ -133,9 +140,10 @@ export function TutorialSection({
       <p className="mb-3 text-sm text-stone-600">
         A pinned-post explainer, picked at random from <strong>{offer}</strong>&apos;s Tutorial folder (
         {media.files.length} {media.kind}
-        {media.files.length === 1 ? "" : "s"} available). Each cell is colored by that account&apos;s tutorial status
-        (green posted, red failed/removed, yellow pending, grey never posted) - click to select, then post. Pinning
-        and replacing a removed one are still manual, in-app steps (no platform exposes an API for either).
+        {media.files.length === 1 ? "" : "s"} available). Each username is colored by that account&apos;s tutorial
+        status (green posted, red failed/removed, yellow pending, grey never posted) - click one to select it, then
+        post. Pinning and replacing a removed one are still manual, in-app steps (no platform exposes an API for
+        either).
       </p>
       {error && <p className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
       {media.files.length === 0 && (
@@ -171,7 +179,7 @@ export function TutorialSection({
                       );
                     if (!a.platforms[p]) return <td key={p} className="px-3 py-3 text-stone-300">—</td>;
                     const row = byKey.get(cellKey(a.profile, p));
-                    const status = row?.status ?? "none";
+                    const status: Status = row?.status ?? "none";
                     const key = cellKey(a.profile, p);
                     const on = selected.has(key);
                     const username = a.usernames[p] || a.profile;
@@ -181,18 +189,20 @@ export function TutorialSection({
                           type="button"
                           onClick={() => toggleCell(a.profile, p)}
                           disabled={busy}
-                          className={`w-full rounded-lg border-2 px-2.5 py-2 text-left transition disabled:opacity-50 ${STATUS_CLS[status]} ${
-                            on ? "ring-2 ring-indigo-600 ring-offset-1 dark:ring-offset-stone-900" : ""
+                          className={`w-full rounded-lg border-2 px-2.5 py-2 text-left transition disabled:opacity-50 ${
+                            on
+                              ? `${STATUS_BOX_CLS[status]} ring-2 ring-indigo-600 ring-offset-1 dark:ring-offset-stone-900`
+                              : `border-transparent ${STATUS_TEXT_CLS[status]}`
                           }`}
                         >
                           <span className="block truncate text-sm font-semibold">{username}</span>
-                          {row && (row.last_views !== null || row.last_likes !== null) && (
+                          {on && row && (row.last_views !== null || row.last_likes !== null) && (
                             <span className="block text-xs opacity-75">
                               {row.last_views ?? 0}v · {row.last_likes ?? 0}l
                             </span>
                           )}
                         </button>
-                        {row?.post_url && (
+                        {on && row?.post_url && (
                           <a
                             href={row.post_url}
                             target="_blank"

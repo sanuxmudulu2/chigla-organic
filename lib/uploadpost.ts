@@ -99,6 +99,27 @@ export async function uploadStatus(by: { requestId: string } | { jobId: string }
   return { httpStatus: res.status, ok: res.ok, body: await readBody(res) };
 }
 
+export type HistoryRow = {
+  platform: string;
+  success: boolean;
+  request_id?: string | null;
+  post_url?: string | null;
+  error_message?: string | null;
+};
+
+// A scheduled post's row only appears here once the job has actually fired (an empty result just
+// means it hasn't yet, not that it failed) - the status-by-job_id endpoint above is documented
+// for a still-pending job and isn't confirmed to report anything once the job has run, so this is
+// the reliable way to learn whether a scheduled post went out, and to recover its real request_id
+// for later analytics (the scheduling response itself only ever gives a job_id, never that).
+export async function getUploadHistoryByJobId(jobId: string): Promise<{ ok: boolean; rows: HistoryRow[] }> {
+  const url = `${BASE}/uploadposts/history?job_id=${encodeURIComponent(jobId)}&limit=20`;
+  const res = await fetch(url, { headers: authHeaders(), cache: "no-store" });
+  const body = await readBody(res);
+  const rows = (body as Record<string, unknown> | null)?.history;
+  return { ok: res.ok, rows: Array.isArray(rows) ? (rows as HistoryRow[]) : [] };
+}
+
 // One platform's entry from an upload-status response's `results` array. TikTok only releases
 // its real post_id/post_url once moderation finishes - can take hours - so these start out
 // missing even on an otherwise-successful post; call uploadStatus again later to pick them up.
