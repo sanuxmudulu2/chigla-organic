@@ -108,7 +108,7 @@ export function renderHookImage(text: string): Buffer {
   ensureFont();
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext("2d");
-  const fontSize = 60;
+  const fontSize = 50;
   const lineHeight = fontSize * 1.25;
 
   ctx.font = `${fontSize}px "${FONT_FAMILY}"`;
@@ -124,7 +124,7 @@ export function renderHookImage(text: string): Buffer {
   // the default miter join instead throws sharp spikes off pointed letters (V, W, apostrophes) at
   // this stroke width, which read as "off" even with the right font. Round joins/caps keep the
   // outline hugging the glyph shapes instead.
-  ctx.lineWidth = fontSize * 0.16;
+  ctx.lineWidth = fontSize * 0.2;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   ctx.textAlign = "center";
