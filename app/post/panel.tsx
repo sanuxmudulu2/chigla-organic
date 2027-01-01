@@ -237,13 +237,23 @@ export function PostPanel({
     try {
       const res = await fetch("/api/analytics/refresh", { method: "POST" });
       const text = await res.text();
-      let body: unknown;
+      let body: Record<string, unknown> | string = text;
       try {
         body = JSON.parse(text);
       } catch {
-        body = text;
+        // leave as raw text
       }
-      setCheckResult(`HTTP ${res.status}: ${JSON.stringify(body)}`);
+      if (typeof body === "string") {
+        setCheckResult(`HTTP ${res.status}: ${body}`);
+      } else {
+        const { todayRows, scheduledDebug, ...summary } = body;
+        const lines = [
+          `HTTP ${res.status}: ${JSON.stringify(summary)}`,
+          ...(Array.isArray(scheduledDebug) && scheduledDebug.length ? ["-- scheduledDebug --", ...(scheduledDebug as string[])] : []),
+          ...(Array.isArray(todayRows) ? ["-- today's raw rows --", ...(todayRows as string[])] : []),
+        ];
+        setCheckResult(lines.join("\n"));
+      }
       if (res.ok) router.refresh();
     } catch (e) {
       setCheckResult((e as Error).message);
@@ -449,9 +459,9 @@ export function PostPanel({
         }
       >
         {checkResult && (
-          <p className="mb-3 break-all rounded-xl bg-stone-100 p-3 font-mono text-xs text-stone-700 dark:bg-stone-800 dark:text-stone-300">
+          <pre className="mb-3 max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-stone-100 p-3 font-mono text-xs text-stone-700 dark:bg-stone-800 dark:text-stone-300">
             {checkResult}
-          </p>
+          </pre>
         )}
         <div className="mb-3 flex gap-2">
           <button onClick={() => setSelected(new Set(videos.map((v) => v.post_number)))} className={secondary}>

@@ -20,10 +20,11 @@ export type PostLogRow = {
 export const logPostResult = (row: PostLogRow) =>
   upsert("post_log", row, "post_date,post_number,platform");
 
-// One post = four rows (one per platform). Red if any platform failed, green if all four
-// succeeded, yellow otherwise. A post submitted with a future scheduled_date is logged "pending"
-// (see resolveScheduledSends) until its scheduled time passes, so this bucketing already covers
-// "scheduled, not sent yet" with no changes needed here.
+// One post = one row per platform it was actually sent to (not always all 4 - only whichever
+// platforms had a connected, slotted account at send time). Red if any of them failed, green once
+// every one of them has succeeded, yellow otherwise. A post submitted with a future scheduled_date
+// is logged "pending" (see resolveScheduledSends) until its scheduled time passes, so this
+// bucketing already covers "scheduled, not sent yet" with no changes needed here.
 export async function getPostStatuses(
   date: string,
 ): Promise<{ statuses: Partial<Record<number, PostStatus>>; error?: string }> {
@@ -36,16 +37,26 @@ export async function getPostStatuses(
     for (const r of rows) byPost.set(r.post_number, [...(byPost.get(r.post_number) ?? []), r.status]);
     const statuses: Partial<Record<number, PostStatus>> = {};
     for (const [n, list] of byPost) {
-      statuses[n] = list.includes("failed")
-        ? "failed"
-        : list.length === 4 && list.every((s) => s === "success")
-          ? "success"
-          : "pending";
+      statuses[n] = list.includes("failed") ? "failed" : list.every((s) => s === "success") ? "success" : "pending";
     }
     return { statuses };
   } catch (e) {
     return { statuses: {}, error: (e as Error).message };
   }
+}
+
+// Raw dump of today's post_log rows, for the Post page's "Check status now" diagnostic - ground
+// truth on what's actually stored (status, whether job_id/upload_request_id are really set),
+// rather than what a filtered query infers.
+export async function debugTodayRows(date: string): Promise<string[]> {
+  const rows = await select<{ post_number: number; platform: string; status: PostStatus; job_id: string | null; upload_request_id: string | null; scheduled_for: string }>(
+    "post_log",
+    `post_date=eq.${date}&select=post_number,platform,status,job_id,upload_request_id,scheduled_for&order=post_number.asc`,
+  );
+  return rows.map(
+    (r) =>
+      `post${r.post_number}|${r.platform}: status=${r.status} job_id=${r.job_id ?? "null"} request_id=${r.upload_request_id ?? "null"} scheduled_for=${r.scheduled_for}`,
+  );
 }
 
 // Small buffer past the scheduled time before trusting that a post actually went out - not a

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_SCHEDULE, todayIn } from "@/lib/config";
 import { refreshStalePostAnalytics } from "@/lib/post-analytics";
-import { resolveScheduledSends } from "@/lib/post-log";
+import { debugTodayRows, resolveScheduledSends } from "@/lib/post-log";
 
 export const maxDuration = 60;
 
@@ -13,12 +13,17 @@ export async function POST() {
   const today = todayIn(DEFAULT_SCHEDULE.timeZone);
   const sinceDate = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
   try {
-    const [analytics, scheduled] = await Promise.all([refreshStalePostAnalytics(sinceDate), resolveScheduledSends()]);
+    const [analytics, scheduled, rows] = await Promise.all([
+      refreshStalePostAnalytics(sinceDate),
+      resolveScheduledSends(),
+      debugTodayRows(today),
+    ]);
     return NextResponse.json({
       ...analytics,
       scheduledChecked: scheduled.checked,
       scheduledResolved: scheduled.resolved,
       scheduledDebug: scheduled.debug,
+      todayRows: rows,
     });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
