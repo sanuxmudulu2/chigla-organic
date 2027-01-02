@@ -27,7 +27,7 @@ export type PostAccount = {
 
 type RenderResponse = { created: number; alreadyDone: number; errors: string[] } | { error: string };
 type SendResponse =
-  | { results: { postNumber: number; profile: string; platform: Platform; ok: boolean; scheduled: boolean; error?: string }[]; skipped: { postNumber: number; platform: Platform; reason: string }[] }
+  | { results: { postNumber: number; profile: string; platform: Platform; ok: boolean; scheduled: boolean; error?: string }[]; skipped: { postNumber: number; platform: Platform; reason: string; kind: "already-sent" | "no-account" }[] }
   | { error: string };
 type DeleteResponse = { ok: true; deleted: number } | { error: string };
 
@@ -178,7 +178,13 @@ export function PostPanel({
           scheduledCount ? `${scheduledCount} scheduled for their session time` : null,
           failCount ? `${failCount} failed` : null,
         ].filter(Boolean);
-        const skippedText = j.skipped.length ? `, ${j.skipped.length} skipped (no connected account for that slot)` : "";
+        const alreadySentCount = j.skipped.filter((s) => s.kind === "already-sent").length;
+        const noAccountCount = j.skipped.filter((s) => s.kind === "no-account").length;
+        const skipParts = [
+          alreadySentCount ? `${alreadySentCount} already sent` : null,
+          noAccountCount ? `${noAccountCount} no connected account` : null,
+        ].filter(Boolean);
+        const skippedText = skipParts.length ? `, ${skipParts.join(", ")}` : "";
         setSendMsg({ ok: failCount === 0 && j.results.length > 0, text: `${parts.join(", ") || "Nothing sent"}${skippedText}.` });
         router.refresh();
       }

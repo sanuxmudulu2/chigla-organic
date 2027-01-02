@@ -20,6 +20,18 @@ export type PostLogRow = {
 export const logPostResult = (row: PostLogRow) =>
   upsert("post_log", row, "post_date,post_number,platform");
 
+// Keys ("post_number|platform") already logged "pending" (submitted, still waiting on its
+// scheduled time) or "success" for a date - used by the Send route so pressing Send is safe to
+// repeat: a target already submitted is left alone instead of being resubmitted as a brand new,
+// duplicate post to the platform. Only a missing or "failed" row is still open to (re)send.
+export async function listAlreadySentTargets(date: string): Promise<Set<string>> {
+  const rows = await select<{ post_number: number; platform: string }>(
+    "post_log",
+    `post_date=eq.${date}&status=in.(pending,success)&select=post_number,platform`,
+  );
+  return new Set(rows.map((r) => `${r.post_number}|${r.platform}`));
+}
+
 // One post = one row per platform it was actually sent to (not always all 4 - only whichever
 // platforms had a connected, slotted account at send time). Red if any of them failed, green once
 // every one of them has succeeded, yellow otherwise. A post submitted with a future scheduled_date
