@@ -4,7 +4,7 @@ import { getSettings } from "@/lib/settings";
 import { getPostStatuses } from "@/lib/post-log";
 import { listRenderedVideosSince } from "@/lib/render-store";
 import { getGlitchyToday, glitchyConfigured, type GlitchyToday } from "@/lib/glitchy";
-import { listPostAnalytics, listPostAnalyticsSince, tierFor, type PostAnalyticsRow } from "@/lib/post-analytics";
+import { listPostAnalyticsSince, tierFor, viewsGainedToday, type PostAnalyticsRow } from "@/lib/post-analytics";
 import { getTutorialSectionData } from "@/lib/tutorial-data";
 import { PLATFORMS } from "@/lib/uploadpost";
 import { Notice, Card } from "./ui";
@@ -31,18 +31,12 @@ export default async function TodayPage() {
     getPostStatuses(today),
   ]);
 
-  let analyticsToday: PostAnalyticsRow[] = [];
   let analyticsRecent: PostAnalyticsRow[] = [];
   const hookByKey = new Map<string, string>();
   let analyticsError: string | undefined;
   if (dbReady()) {
     try {
-      const [a1, a2, rv] = await Promise.all([
-        listPostAnalytics(today),
-        listPostAnalyticsSince(sinceDate),
-        listRenderedVideosSince(sinceDate),
-      ]);
-      analyticsToday = a1;
+      const [a2, rv] = await Promise.all([listPostAnalyticsSince(sinceDate), listRenderedVideosSince(sinceDate)]);
       analyticsRecent = a2;
       for (const v of rv) hookByKey.set(`${v.post_date}|${v.post_number}`, v.hook_text);
     } catch (e) {
@@ -66,8 +60,7 @@ export default async function TodayPage() {
   const currentHour = (parseInt(nyHourStr, 10) % 24) + 1;
   const elapsedHourly = glitchy?.hourly.filter((h) => h.hour <= currentHour) ?? [];
 
-  const viewsByPlatform = Object.fromEntries(PLATFORMS.map((p) => [p, 0])) as Record<PlatformKey, number>;
-  for (const r of analyticsToday) viewsByPlatform[r.platform] = (viewsByPlatform[r.platform] ?? 0) + r.views;
+  const viewsByPlatform = viewsGainedToday(analyticsRecent, today);
   const totalViewsToday = Object.values(viewsByPlatform).reduce((s, v) => s + v, 0);
   const leadingPlatform = PLATFORMS.reduce((best, p) => (viewsByPlatform[p] > viewsByPlatform[best] ? p : best), PLATFORMS[0]);
 

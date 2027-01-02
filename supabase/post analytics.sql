@@ -9,7 +9,8 @@
 -- Writes:  the analytics refresher (server, secret key) only.
 -- Reads:   the Home page (server) only.
 --
--- Run once in Supabase: SQL Editor -> New query -> paste -> Run.
+-- Run once in Supabase: SQL Editor -> New query -> paste -> Run. Safe to run again after an
+-- update - every statement below is idempotent (create/add "if not exists").
 
 create table if not exists public.post_analytics (
   post_date date not null,
@@ -25,5 +26,12 @@ create table if not exists public.post_analytics (
   error text,                     -- set when the last refresh failed (e.g. post not public yet)
   primary key (post_date, post_number, platform)
 );
+
+-- views/likes above are Upload-Post's running lifetime totals, not a daily count. These two hold
+-- the "views today" baseline lib/post-analytics.ts's refreshStalePostAnalytics rolls forward: the
+-- post's views as of the start of baseline_date (New York time) - so "views gained today" is
+-- views - baseline_views, summed across every post, once baseline_date = today.
+alter table public.post_analytics add column if not exists baseline_views bigint;
+alter table public.post_analytics add column if not exists baseline_date date;
 
 alter table public.post_analytics enable row level security;
