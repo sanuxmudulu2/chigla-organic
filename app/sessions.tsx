@@ -15,7 +15,7 @@ const STYLE: Record<PostStatus, string> = {
 const TIME = new Intl.DateTimeFormat("en-US", { timeZone: S.timeZone, hour: "numeric", minute: "2-digit" });
 
 // The day's posts, one compact card per session. Phones show one per row; wider screens fit
-// three per row, so five sessions read as 3 + 2. Post numbers run 1 to 25 across the day.
+// three per row. Post numbers run 1 to accounts x sessions across the day (15 by default).
 export function DaySessions({
   today,
   sessionTimes,

@@ -1,9 +1,10 @@
 // Orchestrates the render step: for each not-yet-made post today, pick one of the Clips folder's
 // 5 shared, ready-made clips (already edited and scored with audio by hand - nothing here joins
 // or edits footage any more; the active offer only decides which hashtags apply, not which clips
-// get used) and this slot's hook, draw the hook text on top with ffmpeg, upload the result to
-// Vercel Blob, and record it. See lib/scene-pick.ts (hook rotation), lib/ffmpeg.ts (the overlay)
-// and lib/text-overlay.ts (the hook text image).
+// get used) and this slot's hook, draw the hook text on top with ffmpeg (nudging zoom/color/speed
+// a little on a clip's 2nd+ use of the day, per lib/ffmpeg.ts's variationForSession), upload the
+// result to Vercel Blob, and record it. See lib/scene-pick.ts (hook rotation), lib/ffmpeg.ts (the
+// overlay and the per-session variation) and lib/text-overlay.ts (the hook text image).
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -11,12 +12,12 @@ import { put } from "@vercel/blob";
 import { DEFAULT_SCHEDULE } from "./config.ts";
 import { listHooks } from "./content.ts";
 import { downloadFile, listClips } from "./drive.ts";
-import { buildOverlayArgs, runFfmpeg } from "./ffmpeg.ts";
+import { buildOverlayArgs, runFfmpeg, variationForSession } from "./ffmpeg.ts";
 import { listRenderedVideos, upsertRenderedVideo } from "./render-store.ts";
 import { hookIndexFor } from "./scene-pick.ts";
 import { renderHookImage } from "./text-overlay.ts";
 
-const CONCURRENCY = 3; // modest parallelism so a 25-video batch finishes within the function's time budget
+const CONCURRENCY = 3; // modest parallelism so a full day's batch finishes within the function's time budget
 
 export type RenderResult = { created: number; alreadyDone: number; errors: string[] };
 
@@ -78,7 +79,7 @@ export async function renderToday(
           await writeFile(overlayPath, renderHookImage(hook.text));
 
           const outPath = path.join(tmp, `${postNumber}-out.mp4`);
-          await runFfmpeg(buildOverlayArgs(inputPath, overlayPath, outPath));
+          await runFfmpeg(buildOverlayArgs(inputPath, overlayPath, outPath, variationForSession(session)));
 
           const bytes = await readFile(outPath);
           const { url } = await put(`organic/${date}/post-${postNumber}.mp4`, bytes, {
